@@ -2,7 +2,7 @@ import { Download, FileUp } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { errorMessage } from '@/lib/api'
-import { IMPORT_ACCEPT, ImportError, classesText, columnFor, documentClasses, documentText, takesClasses, headerKey, importKind, namedColumns, readDocumentTables, type ImportColumn } from '@/lib/documentTables'
+import { IMPORT_ACCEPT, columnFor, headerKey, importKind, namedColumns, type ImportColumn } from '@/lib/importColumns'
 import { readSpreadsheet, type BulkResult } from './teachingApi'
 import { Dialog } from '@/components/ui/Dialog'
 
@@ -100,11 +100,10 @@ function missingColumns(rows: Record<string, string>[], columns: BulkColumn[]): 
 }
 
 /**
- * "Import document": open a prepared Excel workbook, a CSV, or a Word document whose
- * tables have our column headings (such as the allocation form), or copy a block of
- * cells (with its header row) from Excel and paste it here, and every line is added or
- * updated. Bad lines are listed by number and skipped. A copy of this component is in
- * the Timetable Generator: change both.
+ * "Paste from Excel": open a prepared Excel workbook or a CSV, or copy a block of cells
+ * (with its header row) from Excel and paste it here, and every line is added or updated.
+ * Bad lines are listed by number and skipped. A course allocation (Word) goes through
+ * "Upload allocation document" on the Teaching page instead (AllocationUpload.tsx).
  */
 export function BulkPaste({ title, columns, templateName, submit, onClose }: {
   title: string
@@ -122,7 +121,6 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
   const [reading, setReading] = useState(false)
   const rows = parseTable(text, columns)
   const missing = missingColumns(rows, columns)
-  const [note, setNote] = useState<string | null>(null)
 
   const send = async () => {
     setBusy(true)
@@ -147,7 +145,6 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
     setFailure(null)
     setResult(null)
     setSheets([])
-    setNote(null)
     const how = importKind(file)
     if ('message' in how) {
       setFailure(how.message)
@@ -157,43 +154,17 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
       setText(await file.text())
       return
     }
-    if (how.kind === 'spreadsheet' && file.size > 5 * 1024 * 1024) {
+    if (file.size > 5 * 1024 * 1024) {
       setFailure('The workbook is larger than 5 MB. Keep only the sheet you need.')
       return
     }
     setReading(true)
     try {
-      if (how.kind === 'spreadsheet') {
-        const read = await readSpreadsheet(file)
-        setSheets(read)
-        showSheet(read, bestSheet(read, columns))
-        return
-      }
-      const tables = await readDocumentTables(file, how.kind, columns)
-      const found = documentText(tables, columns)
-      const classes = !found.rows && takesClasses(columns) ? documentClasses(tables) : []
-      if (classes.length) {
-        const unknown = classes.filter((c) => c.students == null).length
-        setText(classesText(classes, columns))
-        setNote(`Read ${classes.length} class${classes.length === 1 ? '' : 'es'} from the document's headings.`
-          + (unknown ? ` ${unknown} ${unknown === 1 ? 'gives' : 'give'} no number of students: add it below.` : '')
-          + ' Programme is the name as written in the document: change it to the programme code, such as BSC.COMP SCI, then save.')
-        return
-      }
-      if (!found.rows) {
-        setFailure(takesClasses(columns)
-          ? 'This document has no table with our column headings, and no class headings such as "YEAR 1 SEMESTER 2 (80 Students)". Rename the heading cells to match the table above, then import it again.'
-          : 'No table in this document has our column headings. Rename the heading cells to match the table above, then import it again.')
-        return
-      }
-      setText(found.text)
-      const from = how.kind === 'pdf' ? 'the PDF' : `${found.tables} table${found.tables === 1 ? '' : 's'}`
-      setNote(`Read ${found.rows} row${found.rows === 1 ? '' : 's'} from ${from}.`
-        + (found.leftOut.length ? ` Columns we don't use were left out: ${found.leftOut.join(', ')}.` : '')
-        + (how.kind === 'pdf' ? ' A PDF keeps no table, only text on the page, so check that wrapped names and titles are on the right row.' : '')
-        + ' Check the rows below, then save.')
+      const read = await readSpreadsheet(file)
+      setSheets(read)
+      showSheet(read, bestSheet(read, columns))
     } catch (err) {
-      setFailure(err instanceof ImportError ? err.message : errorMessage(err, 'Could not read this file. Try again, or import the Word or Excel version.'))
+      setFailure(errorMessage(err, 'Could not read this workbook. Try again, or paste the cells from Excel.'))
     } finally {
       setReading(false)
     }
@@ -203,7 +174,7 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
   return (
     <Dialog title={title} onClose={onClose} wide>
       <p className="text-sm text-muted">
-        Import an Excel, CSV, Word or PDF document whose table has these column headings, or copy the cells from Excel{' '}
+        Import an Excel or CSV file whose table has these column headings, or copy the cells from Excel{' '}
         <b>including the header row</b> and paste them below. Existing rows are updated; new ones are added.
       </p>
       <div className="overflow-x-auto rounded-xl border border-line">
@@ -251,7 +222,6 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
           )}
         </div>
       )}
-      {note && <p className="text-sm text-muted" aria-live="polite">{note}</p>}
       <textarea value={text} onChange={(e) => { setText(e.target.value); setResult(null) }} rows={10} aria-label="Pasted rows"
         placeholder={columns.map((c) => c.label).join('\t')}
         className="w-full rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs text-ink" />

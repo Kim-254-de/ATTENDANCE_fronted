@@ -120,7 +120,9 @@ export function UnitsTab({ term, board }: { term: string | undefined; board: Boa
                 </td>
                 <td className={td}>{g.students}</td>
                 <td className={td}>
-                  {g.lecturer ?? <span className="text-warning">No lecturer</span>}
+                  {g.lecturer ?? (g.lecturerNote
+                    ? <span className="text-muted">Lecturer from {g.lecturerNote}</span>
+                    : <span className="text-warning">No lecturer</span>)}
                   {editable && (
                     <button onClick={() => setTeaching({ unit: u, group: g })} className={`ml-2 ${linkButton}`}>{g.lecturer ? 'Change' : 'Choose'}</button>
                   )}

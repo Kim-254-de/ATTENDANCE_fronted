@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
 import { env } from '@/lib/env'
@@ -57,6 +57,44 @@ describe('department teaching', () => {
     expect(screen.queryByRole('button', { name: /add a unit/i })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /reopen/i }))
     expect(await screen.findByRole('button', { name: /add a unit/i })).toBeInTheDocument()
+  })
+
+  it('uploads the allocation document, asks for what it leaves out, and saves it all at once', async () => {
+    const user = await openTeaching()
+    await user.click(screen.getByRole('button', { name: /upload allocation document/i }))
+    const dialog = await screen.findByRole('dialog', { name: /upload allocation document/i })
+    await user.upload(within(dialog).getByLabelText(/allocation document/i), new File(['x'], 'JAN-APR 2027 ALLOCATION.docx'))
+
+    expect(await within(dialog).findByText(/1 taught to several programmes together/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/together, one time and room/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/lecturer from DECIA/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/COSC 281 Industrial Attachment I/i)).toBeInTheDocument()
+    // Procurement's number isn't in the document: nothing is saved until it is given.
+    const save = within(dialog).getByRole('button', { name: /save 1 unit/i })
+    expect(save).toBeDisabled()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/1 class needs/i)
+    await user.selectOptions(within(dialog).getByLabelText('Mode of BACHELOR OF PROCUREMENT'), 'evening')
+    await user.type(within(dialog).getByLabelText('Students of BACHELOR OF PROCUREMENT'), '80')
+    await user.clear(within(dialog).getByLabelText('Programme of BACHELOR OF PROCUREMENT'))
+    await user.type(within(dialog).getByLabelText('Programme of BACHELOR OF PROCUREMENT'), 'BPLM')
+    expect(save).toBeEnabled()
+    await user.click(save)
+
+    const done = await screen.findByRole('dialog', { name: /allocation saved/i })
+    expect(within(done).getByRole('status')).toHaveTextContent(/1 unit with 3 groups/i)
+    await user.click(within(done).getByRole('button', { name: /done/i }))
+    expect(await screen.findByText('COSC 104')).toBeInTheDocument()
+    expect(screen.getByText('Lecturer from DECIA')).toBeInTheDocument()
+  })
+
+  it('sends a Word document picked in a Paste dialog to the allocation upload', async () => {
+    const user = await openTeaching()
+    await user.click(screen.getByRole('tab', { name: /lecturers/i }))
+    await user.click(screen.getByRole('button', { name: /paste from excel/i }))
+    const dialog = await screen.findByRole('dialog', { name: /paste lecturers/i })
+    // The picker offers Excel and CSV only; a Word file chosen anyway is pointed to the right place.
+    fireEvent.change(within(dialog).getByLabelText(/import document/i), { target: { files: [new File(['x'], 'allocation.docx')] } })
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/Upload allocation document/)
   })
 
   it('adds a course, then a unit taken by it, as one whole class', async () => {
