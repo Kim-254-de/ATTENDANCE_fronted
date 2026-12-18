@@ -218,6 +218,12 @@ export const useSaveLecturer = (term: string | undefined) =>
 export const useDeleteLecturer = (term: string | undefined) =>
   useSave(async (id: string) => (await api.delete(`${BASE}/lecturers/${id}`, { params: params(term) })).data)
 
+/** Removes the ticked lecturers together, all or none: 409 TEACHING_IN_USE names any still in use. */
+export const useDeleteLecturers = (term: string | undefined) =>
+  useSave(async (ids: string[]) =>
+    (await api.post<{ removed: number }>(`${BASE}/lecturers/remove`, { ids }, { params: params(term) })).data,
+  )
+
 export type BulkKind = 'courses' | 'units' | 'groups' | 'lecturers'
 
 export const useBulk = (term: string | undefined, kind: BulkKind) =>

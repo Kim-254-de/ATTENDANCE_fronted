@@ -59,6 +59,47 @@ describe('department teaching', () => {
     expect(await screen.findByRole('button', { name: /add a unit/i })).toBeInTheDocument()
   })
 
+  it('selects several lecturers and removes them together, all or none', async () => {
+    const user = await openTeaching()
+    // Mary teaches COSC 103 first, so she can't go.
+    await user.click(screen.getByRole('button', { name: /^choose$/i }))
+    const group = await screen.findByRole('dialog', { name: 'COSC 103' })
+    await user.click(within(group).getByRole('button', { name: /mary wambui/i }))
+    await user.click(within(group).getByRole('button', { name: /^save$/i }))
+    await screen.findByText('Dr. Mary Wambui (FT)')
+
+    await user.click(screen.getByRole('tab', { name: /lecturers/i }))
+    for (const [name, staff] of [['Ann Uploaded', 'STF/0901'], ['Ben Uploaded', 'STF/0902']]) {
+      await user.click(screen.getByRole('button', { name: /add a lecturer/i }))
+      const form = await screen.findByRole('dialog', { name: /add a lecturer/i })
+      await user.type(within(form).getByLabelText(/full name/i), name!)
+      await user.type(within(form).getByLabelText(/staff number/i), staff!)
+      await user.click(within(form).getByRole('button', { name: /^save$/i }))
+      await screen.findByText(new RegExp(name!))
+    }
+    expect(screen.queryByRole('button', { name: /remove selected/i })).not.toBeInTheDocument()
+
+    // Everyone ticked: Mary blocks it, so the dialog warns and nothing is removed.
+    await user.click(screen.getByRole('checkbox', { name: /select every lecturer/i }))
+    expect(screen.getByText('3 selected')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /remove selected/i }))
+    const refused = await answerConfirm(user, /remove 3 lecturers/i, /remove 3 lecturers/i)
+    expect(within(refused).getByText(/mary wambui still teaches groups/i)).toBeInTheDocument()
+    expect(await within(refused).findByText(/nothing was removed: mary wambui/i)).toBeInTheDocument()
+    await user.click(within(refused).getByRole('button', { name: /cancel/i }))
+    expect(screen.getByText(/ann uploaded/i)).toBeInTheDocument()
+
+    // Untick Mary: the other two go.
+    await user.click(screen.getByRole('checkbox', { name: /select mary wambui/i }))
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /remove selected/i }))
+    await answerConfirm(user, /remove 2 lecturers/i, /remove 2 lecturers/i)
+    await waitFor(() => expect(screen.queryByText(/ann uploaded/i)).not.toBeInTheDocument())
+    expect(screen.queryByText(/ben uploaded/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/mary wambui/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /remove selected/i })).not.toBeInTheDocument()
+  })
+
   it('adds a course, then a unit taken by it, as one whole class', async () => {
     const user = await openTeaching()
     await user.click(screen.getByRole('tab', { name: /courses/i }))
