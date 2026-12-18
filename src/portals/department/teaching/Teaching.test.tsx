@@ -129,6 +129,20 @@ describe('department teaching', () => {
     expect(screen.getByRole('button', { name: /publish to the director/i })).toBeDisabled()
   })
 
+  it('removes the allocation, keeping the lecturers when asked to', async () => {
+    const user = await openTeaching()
+    await user.click(screen.getByRole('button', { name: /remove allocation/i }))
+    const dialog = await screen.findByRole('dialog', { name: /remove your allocation/i })
+    expect(within(dialog).getByText(/1 unit, their groups and your classes/i)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('checkbox', { name: /also remove lecturers/i }))
+    await user.click(within(dialog).getByRole('button', { name: /remove allocation/i }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Allocation removed: 1 unit, 1 class.')
+    expect(screen.queryByText('COSC 103')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /remove allocation/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /lecturers/i }))
+    expect(await screen.findByText(/mary wambui/i)).toBeInTheDocument()
+  })
+
   it('sends a Word document picked in a Paste dialog to the allocation upload', async () => {
     const user = await openTeaching()
     await user.click(screen.getByRole('tab', { name: /lecturers/i }))
