@@ -374,3 +374,16 @@ export const useSaveAllocation = (term: string | undefined) =>
   useSave(async (body: AllocationSave) =>
     (await api.post<AllocationSaved>(`${BASE}/allocation`, body, { params: params(term), timeout: 300_000 })).data,
   )
+
+export interface AllocationRemoved {
+  units: number
+  kept: string[]
+  courses: number
+  lecturers: number
+}
+
+/** The department's teaching list for the term removed (units, groups, classes); with `lecturers`, also lecturers who no longer teach anything. */
+export const useRemoveAllocation = (term: string | undefined) =>
+  useSave(async ({ lecturers }: { lecturers: boolean }) =>
+    (await api.delete<AllocationRemoved>(`${BASE}/allocation`, { params: { ...params(term), ...(lecturers ? { lecturers: '1' } : {}) } })).data,
+  )

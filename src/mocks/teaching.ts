@@ -231,6 +231,18 @@ export function teachingHandlers(api: string, guard: () => Response | undefined 
 
     // The allocation document: any .docx reads as the example below (the real reading is the server's).
     http.post(`${base}/allocation/read`, read(() => ok(ALLOCATION_REVIEW))),
+    http.delete(`${base}/allocation`, edit(({ request }) => {
+      const units = state.units.length
+      const courses = state.courses.length
+      state.units = []
+      state.courses = []
+      let lecturers = 0
+      if (new URL(request.url).searchParams.get('lecturers') === '1') {
+        lecturers = state.lecturers.length
+        state.lecturers = []
+      }
+      return ok({ units, kept: [], courses, lecturers })
+    })),
     http.post(`${base}/allocation`, edit(async ({ request }) => {
       const body = (await request.json()) as AllocationSave
       const courseIds = new Map<string, string>()

@@ -1,6 +1,6 @@
 import clsx from 'clsx'
-import { ChevronDown, Download, FileUp, Send, Unlock } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronDown, Download, FileUp, Send, Trash2, Unlock } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -11,7 +11,8 @@ import { CoursesTab } from './CoursesTab'
 import { ExamsTab } from './ExamsTab'
 import { InvigilatorsTab } from './InvigilatorsTab'
 import { LecturersTab } from './LecturersTab'
-import { exportUrl, meetingText, useBoard, usePublish, type Board } from './teachingApi'
+import { exportUrl, meetingText, useBoard, usePublish, useRemoveAllocation, type AllocationRemoved, type Board } from './teachingApi'
+import { useConfirm } from '@/components/ui/useConfirm'
 import { TableCard, td, th } from './ui'
 import { UnitsTab } from './UnitsTab'
 
@@ -38,6 +39,10 @@ export function TeachingPage() {
   const board = useBoard(term)
   const publish = usePublish(term)
   const [uploading, setUploading] = useState(false)
+  const removeAllocation = useRemoveAllocation(term)
+  const [removed, setRemoved] = useState<AllocationRemoved | null>(null)
+  const alsoLecturers = useRef<HTMLInputElement>(null)
+  const [ask, confirmDialog] = useConfirm()
 
   const setParam = (key: string, value: string | null) => {
     const next = new URLSearchParams(search)
@@ -100,8 +105,29 @@ export function TeachingPage() {
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {!data.published && (
-              <Button variant="secondary" onClick={() => setUploading(true)}>
+              <Button variant="secondary" onClick={() => { setRemoved(null); setUploading(true) }}>
                 <FileUp className="size-4" aria-hidden /> Upload allocation document
+              </Button>
+            )}
+            {!data.published && data.units.length > 0 && (
+              <Button variant="danger" onClick={() => ask({
+                title: 'Remove your allocation?',
+                message: (
+                  <>
+                    <span className="block">
+                      This takes your {plural(data.summary.units, 'unit', 'units')}, their groups and your classes off the teaching list for {data.term.name}, as
+                      before you uploaded. Units an exam paper or practical uses stay. You can upload the document again afterwards.
+                    </span>
+                    <label className="mt-3 flex items-center gap-2 text-ink">
+                      <input ref={alsoLecturers} type="checkbox" defaultChecked /> Also remove lecturers who then teach nothing
+                    </label>
+                  </>
+                ),
+                confirmLabel: 'Remove allocation',
+                action: async () => setRemoved(await removeAllocation.mutateAsync({ lecturers: alsoLecturers.current?.checked ?? false })),
+                errorFallback: 'Could not remove the allocation.',
+              })}>
+                <Trash2 className="size-4" aria-hidden /> Remove allocation
               </Button>
             )}
             <details className="relative">
@@ -129,6 +155,14 @@ export function TeachingPage() {
       )}
 
       {teachingTab && <Status board={data} />}
+      {teachingTab && removed && (
+        <p role="status" className="rounded-xl bg-success-soft px-4 py-3 text-sm text-success">
+          Allocation removed: {plural(removed.units, 'unit', 'units')}, {plural(removed.courses, 'class', 'classes')}
+          {removed.lecturers > 0 ? ` and ${plural(removed.lecturers, 'lecturer', 'lecturers')}` : ''}.
+          {removed.kept.length > 0 && ` Kept for their exam papers or practicals: ${removed.kept.join(', ')}.`}
+        </p>
+      )}
+      {confirmDialog}
       {teachingTab && publish.isError && <p role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{errorMessage(publish.error)}</p>}
       {teachingTab && !data.published && data.problems.length > 0 && (
         <details className="rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning" open={data.problems.length <= 5}>
