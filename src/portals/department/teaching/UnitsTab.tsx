@@ -26,8 +26,8 @@ import { useConfirm } from '@/components/ui/useConfirm'
 import { Field, TableCard, dangerLink, linkButton, td, th } from './ui'
 
 const UNIT_COLUMNS: BulkColumn[] = [
-  { key: 'code', label: 'Code', example: 'COSC 103', required: true },
-  { key: 'title', label: 'Title', example: 'Introduction to Programming', required: true },
+  { key: 'code', label: 'Code', example: 'COSC 103', required: true, aliases: ['Unit code', 'Course code'] },
+  { key: 'title', label: 'Title', example: 'Introduction to Programming', required: true, aliases: ['Unit title', 'Course title', 'Unit name'] },
   { key: 'hours_per_week', label: 'Hours per week', example: '3', required: true },
   { key: 'class_length', label: 'Class length', example: '3', hint: 'Hours per class. 3 hours a week in 2-hour classes is one 2 h and one 1 h class.' },
   { key: 'room_type', label: 'Room type', example: 'Lecture hall', hint: 'Lecture hall, Lab or Seminar room.' },
@@ -36,12 +36,12 @@ const UNIT_COLUMNS: BulkColumn[] = [
 ]
 
 const GROUP_COLUMNS: BulkColumn[] = [
-  { key: 'unit_code', label: 'Unit code', example: 'COSC 103', required: true, hint: 'All of a unit\'s rows together replace its groups.' },
+  { key: 'unit_code', label: 'Unit code', example: 'COSC 103', required: true, aliases: ['Code', 'Course code'], hint: 'All of a unit\'s rows together replace its groups.' },
   { key: 'group', label: 'Group', example: 'A', hint: 'Blank for a whole class.' },
   { key: 'courses', label: 'Courses', example: 'BSC.COMP SCI Y1S1', hint: 'Blank: every course taking the unit.' },
   { key: 'students', label: 'Students', example: '60', hint: 'Only when a course is split: one number per course listed.' },
   { key: 'lecturer', label: 'Lecturer', example: 'Dr. Jane Otieno (FT)', hint: 'A lecturer not on your list yet is added to it.' },
-  { key: 'staff_no', label: 'Staff no.', example: 'TUN/STF/0123' },
+  { key: 'staff_no', label: 'Staff no.', example: 'TUN/STF/0123', aliases: ['Staff number'] },
   { key: 'l', label: 'L', example: '30' },
   { key: 'p', label: 'P', example: '' },
   { key: 'cf', label: 'CF', example: '15' },
