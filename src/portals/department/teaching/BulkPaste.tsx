@@ -1,13 +1,12 @@
-import { Download } from 'lucide-react'
+import { Download, FileUp } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { errorMessage } from '@/lib/api'
+import { IMPORT_ACCEPT, ImportError, columnFor, documentText, headerKey, importKind, namedColumns, readDocumentTables, type ImportColumn } from '@/lib/documentTables'
 import { readSpreadsheet, type BulkResult } from './teachingApi'
 import { Dialog } from '@/components/ui/Dialog'
 
-export interface BulkColumn {
-  key: string
-  label: string
+export interface BulkColumn extends ImportColumn {
   example: string
   required?: boolean
   hint?: string
@@ -16,14 +15,6 @@ export interface BulkColumn {
 interface Sheet {
   name: string
   rows: string[][]
-}
-
-/** "Staff number" and "staff_number" both name the staff_number column. */
-const headerKey = (h: string) => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
-
-function namedColumns(row: string[], columns: BulkColumn[]): number {
-  const names = new Set(columns.flatMap((c) => [c.key, headerKey(c.label)]))
-  return new Set(row.map(headerKey).filter((h) => names.has(h))).size
 }
 
 /**
@@ -51,13 +42,11 @@ function bestSheet(sheets: Sheet[], columns: BulkColumn[]): number {
   return sheets.reduce((best, s, i) => (score(s) > score(sheets[best]!) ? i : best), 0)
 }
 
-const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-
 /**
  * Splits text pasted from Excel (tab-separated) or a CSV file (comma-separated,
  * double quotes allowed) into rows keyed by the header row's column names.
  */
-function parseTable(text: string): Record<string, string>[] {
+function parseTable(text: string, columns: BulkColumn[]): Record<string, string>[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim() !== '')
   if (lines.length < 2) return []
   const delimiter = lines[0]!.includes('\t') ? '\t' : ','
@@ -79,7 +68,8 @@ function parseTable(text: string): Record<string, string>[] {
     out.push(cell)
     return out
   }
-  const header = split(lines[0]!).map(headerKey)
+  // A heading that is another name for one of the columns ("Course code") is keyed as that column.
+  const header = split(lines[0]!).map((h) => columnFor(h, columns)?.key ?? headerKey(h))
   return lines.slice(1).map((line) => {
     const cells = split(line)
     const row: Record<string, string> = {}
@@ -103,10 +93,18 @@ function downloadText(filename: string, text: string) {
   URL.revokeObjectURL(url)
 }
 
+/** Required columns that no row fills: the save would turn every row away. */
+function missingColumns(rows: Record<string, string>[], columns: BulkColumn[]): BulkColumn[] {
+  if (!rows.length) return []
+  return columns.filter((c) => c.required && !rows.some((r) => r[c.key]?.trim()))
+}
+
 /**
- * "Paste from Excel": open a prepared Excel workbook or a CSV, or copy a block
- * of cells (with its header row) from Excel or the Word form and paste it here,
- * and every line is added or updated. Bad lines are listed by number and skipped.
+ * "Import document": open a prepared Excel workbook, a CSV, or a Word document whose
+ * tables have our column headings (such as the allocation form), or copy a block of
+ * cells (with its header row) from Excel and paste it here, and every line is added or
+ * updated. Bad lines are listed by number and skipped. A copy of this component is in
+ * the Timetable Generator: change both.
  */
 export function BulkPaste({ title, columns, templateName, submit, onClose }: {
   title: string
@@ -122,7 +120,9 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [sheetIndex, setSheetIndex] = useState(0)
   const [reading, setReading] = useState(false)
-  const rows = parseTable(text)
+  const rows = parseTable(text, columns)
+  const missing = missingColumns(rows, columns)
+  const [note, setNote] = useState<string | null>(null)
 
   const send = async () => {
     setBusy(true)
@@ -147,26 +147,41 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
     setFailure(null)
     setResult(null)
     setSheets([])
-    const name = file.name.toLowerCase()
-    if (name.endsWith('.xls')) {
-      setFailure('This is an old Excel file (.xls). In Excel, use File > Save As > Excel Workbook (.xlsx), then open that.')
+    setNote(null)
+    const how = importKind(file)
+    if ('message' in how) {
+      setFailure(how.message)
       return
     }
-    if (!name.endsWith('.xlsx') && file.type !== XLSX_TYPE) {
+    if (how.kind === 'text') {
       setText(await file.text())
       return
     }
-    if (file.size > 5 * 1024 * 1024) {
+    if (how.kind === 'spreadsheet' && file.size > 5 * 1024 * 1024) {
       setFailure('The workbook is larger than 5 MB. Keep only the sheet you need.')
       return
     }
     setReading(true)
     try {
-      const read = await readSpreadsheet(file)
-      setSheets(read)
-      showSheet(read, bestSheet(read, columns))
+      if (how.kind === 'spreadsheet') {
+        const read = await readSpreadsheet(file)
+        setSheets(read)
+        showSheet(read, bestSheet(read, columns))
+        return
+      }
+      const found = documentText(await readDocumentTables(file, how.kind, columns), columns)
+      if (!found.rows) {
+        setFailure('No table in this document has our column headings. Rename the heading cells to match the table above, then import it again.')
+        return
+      }
+      setText(found.text)
+      const from = how.kind === 'pdf' ? 'the PDF' : `${found.tables} table${found.tables === 1 ? '' : 's'}`
+      setNote(`Read ${found.rows} row${found.rows === 1 ? '' : 's'} from ${from}.`
+        + (found.leftOut.length ? ` Columns we don't use were left out: ${found.leftOut.join(', ')}.` : '')
+        + (how.kind === 'pdf' ? ' A PDF keeps no table, only text on the page, so check that wrapped names and titles are on the right row.' : '')
+        + ' Check the rows below, then save.')
     } catch (err) {
-      setFailure(errorMessage(err))
+      setFailure(err instanceof ImportError ? err.message : errorMessage(err, 'Could not read this file. Try again, or import the Word or Excel version.'))
     } finally {
       setReading(false)
     }
@@ -176,8 +191,8 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
   return (
     <Dialog title={title} onClose={onClose} wide>
       <p className="text-sm text-muted">
-        Open a prepared Excel workbook (.xlsx) or CSV file, or copy the cells from Excel <b>including the header row</b> and
-        paste them below. Existing rows are updated; new ones are added.
+        Import an Excel, CSV, Word or PDF document whose table has these column headings, or copy the cells from Excel{' '}
+        <b>including the header row</b> and paste them below. Existing rows are updated; new ones are added.
       </p>
       <div className="overflow-x-auto rounded-xl border border-line">
         <table className="w-full text-left text-xs">
@@ -198,9 +213,9 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
         <button type="button" onClick={() => downloadText(templateName, templateCsv(columns))} className="inline-flex cursor-pointer items-center gap-1 font-semibold text-brand-ink">
           <Download className="size-4" aria-hidden /> Download the template (opens in Excel)
         </button>
-        <label className="cursor-pointer rounded-xl border border-brand-ink px-3 py-1.5 font-semibold text-brand-ink">
-          {reading ? 'Reading…' : 'Open an Excel or CSV file'}
-          <input type="file" accept={`.xlsx,.csv,${XLSX_TYPE},text/csv,text/plain`} className="sr-only" disabled={reading}
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-xl border border-brand-ink px-3 py-1.5 font-semibold text-brand-ink focus-within:ring-2 focus-within:ring-brand">
+          <FileUp className="size-4" aria-hidden /> {reading ? 'Reading…' : 'Import document'}
+          <input type="file" accept={IMPORT_ACCEPT} className="sr-only" disabled={reading}
             onChange={(e) => { void readFile(e.target.files?.[0]); e.target.value = '' }} />
         </label>
       </div>
@@ -224,10 +239,16 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
           )}
         </div>
       )}
+      {note && <p className="text-sm text-muted" aria-live="polite">{note}</p>}
       <textarea value={text} onChange={(e) => { setText(e.target.value); setResult(null) }} rows={10} aria-label="Pasted rows"
         placeholder={columns.map((c) => c.label).join('\t')}
         className="w-full rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs text-ink" />
       <p className="text-xs text-muted">{rows.length} rows read.</p>
+      {missing.length > 0 && (
+        <p role="alert" className="text-sm text-warning">
+          No row has {missing.map((c) => c.label).join(' or ')}. Add {missing.length === 1 ? 'that column' : 'those columns'} before saving.
+        </p>
+      )}
       {failure && <p role="alert" className="text-sm text-danger">{failure}</p>}
       {result && (
         <div className="rounded-xl bg-surface p-3 text-sm" role="status">
@@ -244,7 +265,7 @@ export function BulkPaste({ title, columns, templateName, submit, onClose }: {
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
-        <Button type="button" onClick={() => void send()} disabled={!rows.length} loading={busy}>Save {rows.length} rows</Button>
+        <Button type="button" onClick={() => void send()} disabled={!rows.length || missing.length > 0} loading={busy}>Save {rows.length} rows</Button>
       </div>
     </Dialog>
   )
