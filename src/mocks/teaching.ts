@@ -59,7 +59,7 @@ export const ALLOCATION_REVIEW: AllocationReview = {
     { key: 'marywambui', title: 'Dr.', fullName: 'Mary Wambui', employmentType: 'full_time', phone: '0700 000 001', existingId: 'tl-1' },
   ],
   units: [{
-    code: 'COSC 104', title: 'Introduction to ICT Skills', weeklyHours: 3, classLength: 3, roomType: 'lecture_hall',
+    code: 'COSC 104', variant: '', title: 'Introduction to ICT Skills', weeklyHours: 3, classLength: 3, roomType: 'lecture_hall',
     groups: [
       { label: 'C', lecturerKey: 'luketutor', lecturerNote: '', lectureHours: 30, practicalHours: 15, cfHours: 3, members: [{ courseKey: 'bcom', students: null }, { courseKey: 'bplm', students: null }], lines: [1, 2], merged: true, shared: false },
       { label: 'A', lecturerKey: 'marywambui', lecturerNote: '', lectureHours: 30, practicalHours: 30, cfHours: 3, members: [{ courseKey: 'agr-a', students: null }], lines: [3], merged: false, shared: false },
