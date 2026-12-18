@@ -102,7 +102,7 @@ describe('department teaching', () => {
     expect(screen.queryByRole('button', { name: /remove selected/i })).not.toBeInTheDocument()
   })
 
-  it('uploads the allocation document, asks for what it leaves out, and saves it all at once', async () => {
+  it('uploads the allocation document and saves it, even with a number still to give', async () => {
     const user = await openTeaching()
     await user.click(screen.getByRole('button', { name: /upload allocation document/i }))
     const dialog = await screen.findByRole('dialog', { name: /upload allocation document/i })
@@ -112,14 +112,10 @@ describe('department teaching', () => {
     expect(within(dialog).getByText(/together, one time and room/i)).toBeInTheDocument()
     expect(within(dialog).getByText(/lecturer from DECIA/i)).toBeInTheDocument()
     expect(within(dialog).getByText(/COSC 281 Industrial Attachment I/i)).toBeInTheDocument()
-    // Procurement's number isn't in the document: nothing is saved until it is given.
-    const save = within(dialog).getByRole('button', { name: /save 1 unit/i })
-    expect(save).toBeDisabled()
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(/1 class needs/i)
+    // Procurement's number isn't in the document: that doesn't stop the save.
+    expect(within(dialog).getByRole('note')).toHaveTextContent(/1 class has no number of students yet/i)
     await user.selectOptions(within(dialog).getByLabelText('Mode of BACHELOR OF PROCUREMENT'), 'evening')
-    await user.type(within(dialog).getByLabelText('Students of BACHELOR OF PROCUREMENT'), '80')
-    await user.clear(within(dialog).getByLabelText('Programme of BACHELOR OF PROCUREMENT'))
-    await user.type(within(dialog).getByLabelText('Programme of BACHELOR OF PROCUREMENT'), 'BPLM')
+    const save = within(dialog).getByRole('button', { name: /save 1 unit/i })
     expect(save).toBeEnabled()
     await user.click(save)
 
@@ -128,6 +124,9 @@ describe('department teaching', () => {
     await user.click(within(done).getByRole('button', { name: /done/i }))
     expect(await screen.findByText('COSC 104')).toBeInTheDocument()
     expect(screen.getByText('Lecturer from DECIA')).toBeInTheDocument()
+    // The number is what's left before publishing.
+    expect(screen.getByText('Give the number of students in BACHELOR OF PROCUREMENT Y1S2 on the Courses tab.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /publish to the director/i })).toBeDisabled()
   })
 
   it('sends a Word document picked in a Paste dialog to the allocation upload', async () => {
