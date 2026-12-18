@@ -323,6 +323,8 @@ export interface AllocationGroup {
 
 export interface AllocationUnit {
   code: string
+  /** '' for the first unit with this code; another unit under the same code (a different title) has a short form of its title. */
+  variant: string
   title: string
   weeklyHours: number
   classLength: number
@@ -346,7 +348,7 @@ export interface AllocationReview {
 export interface AllocationSave {
   courses: Array<{ key: string; programme: string; year: number; semester: number; subClass: string; students: number; mode: CourseMode }>
   lecturers: Array<Pick<AllocationLecturer, 'key' | 'title' | 'fullName' | 'employmentType' | 'phone'>>
-  units: Array<Pick<AllocationUnit, 'code' | 'title' | 'weeklyHours' | 'classLength' | 'roomType'> & {
+  units: Array<Pick<AllocationUnit, 'code' | 'variant' | 'title' | 'weeklyHours' | 'classLength' | 'roomType'> & {
     groups: Array<Pick<AllocationGroup, 'label' | 'lecturerKey' | 'lecturerNote' | 'lectureHours' | 'practicalHours' | 'cfHours' | 'members'>>
   }>
 }

@@ -92,7 +92,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
         }),
         lecturers: review.lecturers.map(({ key, title, fullName, employmentType, phone }) => ({ key, title, fullName, employmentType, phone })),
         units: review.units.map((u, i) => ({
-          code: u.code, title: u.title, weeklyHours: u.weeklyHours, classLength: u.classLength, roomType: u.roomType,
+          code: u.code, variant: u.variant, title: u.title, weeklyHours: u.weeklyHours, classLength: u.classLength, roomType: u.roomType,
           groups: u.groups.map((g, j) => ({
             label: g.label, lecturerKey: g.lecturerKey, lecturerNote: g.lecturerNote,
             lectureHours: g.lectureHours, practicalHours: g.practicalHours, cfHours: g.cfHours,
@@ -290,10 +290,13 @@ function Units({ review, label, shares, setShare }: {
       <h3 className="font-semibold text-ink">Units and their classes</h3>
       <div className="max-h-[28rem] space-y-1 overflow-y-auto rounded-xl border border-line p-2">
         {review.units.map((u, i) => (
-          <details key={u.code} className="rounded-lg px-2 py-1 hover:bg-surface" open={review.units.length <= 3}>
+          <details key={`${u.code}~${u.variant}`} className="rounded-lg px-2 py-1 hover:bg-surface" open={review.units.length <= 3}>
             <summary className="cursor-pointer">
               <b>{u.code}</b> {u.title} <span className="text-muted">· {u.weeklyHours} h a week · {plural(u.groups.length, 'class', 'classes')}</span>
               {u.groups.some((g) => g.merged) && <span className="ml-2 rounded-full bg-brand-soft px-2 text-xs text-brand-ink">programmes together</span>}
+              {review.units.filter((x) => x.code === u.code).length > 1 && (
+                <span className="ml-2 rounded-full bg-warning-soft px-2 text-xs text-warning">same code as another unit: kept separate</span>
+              )}
             </summary>
             <ul className="mt-1 space-y-1 pl-4">
               {u.groups.map((g, j) => (
