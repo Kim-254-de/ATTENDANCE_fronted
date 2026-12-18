@@ -114,9 +114,12 @@ export interface Board {
   otherCourses: TeachingCourse[]
   units: TeachingUnit[]
   lecturers: BoardLecturer[]
+  /** Must be fixed before publishing. */
   problems: Array<{ code: string; message: string; unitId: string | null }>
+  /** Missing lecturers and staff numbers: they can be added after publishing (publish again then). */
+  notices: Array<{ code: string; message: string; unitId: string | null }>
   times: { publishedVersion: number | null; error: string | null }
-  summary: { courses: number; units: number; groups: number; withLecturer: number; changed: number; problems: number }
+  summary: { courses: number; units: number; groups: number; withLecturer: number; changed: number; problems: number; notices: number }
 }
 
 export interface BulkResult {

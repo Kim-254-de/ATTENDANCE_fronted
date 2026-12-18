@@ -124,9 +124,9 @@ function board(): Board {
       }
     }),
   }))
-  const problems = state.units.length === 0
-    ? [{ code: 'no_units', message: 'Add at least one unit.', unitId: null }]
-    : units.flatMap((u) => u.groups.filter((g) => !g.lecturerId).map((g) => ({ code: 'no_lecturer', message: `${`${u.code} ${g.label}`.trim()} has no lecturer.`, unitId: u.id })))
+  const problems = state.units.length === 0 ? [{ code: 'no_units', message: 'Add at least one unit.', unitId: null }] : []
+  // A missing lecturer can be added after publishing: a notice, not a problem.
+  const notices = units.flatMap((u) => u.groups.filter((g) => !g.lecturerId && !g.lecturerNote).map((g) => ({ code: 'no_lecturer', message: `${`${u.code} ${g.label}`.trim()} has no lecturer.`, unitId: u.id })))
   const standing = state.published && !state.published.reopenedAt
   const hours = (lid: string) => units.reduce((n, u) => n + u.groups.filter((g) => g.lecturerId === lid).length * u.weeklyHours, 0)
   return {
@@ -144,6 +144,7 @@ function board(): Board {
     units,
     lecturers: state.lecturers.map((l) => ({ ...l, display: display(l), groups: units.reduce((n, u) => n + u.groups.filter((g) => g.lecturerId === l.id).length, 0), weeklyHours: hours(l.id) })),
     problems,
+    notices,
     times: { publishedVersion: null, error: null },
     summary: {
       courses: state.courses.length,
@@ -152,6 +153,7 @@ function board(): Board {
       withLecturer: units.reduce((n, u) => n + u.groups.filter((g) => g.lecturerId).length, 0),
       changed: 0,
       problems: problems.length,
+      notices: notices.length,
     },
   }
 }

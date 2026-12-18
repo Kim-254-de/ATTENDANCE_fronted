@@ -37,11 +37,13 @@ describe('department teaching', () => {
     expect(await screen.findByRole('heading', { name: /staff sign-in/i })).toBeInTheDocument()
   })
 
-  it('says what blocks publishing, then publishes once every group has a lecturer', async () => {
+  it('publishes with a lecturer still to add, and names it to add later', async () => {
     const user = await openTeaching()
-    expect(screen.getByText(/1 thing to finish before publishing/i)).toBeInTheDocument()
+    // A missing lecturer doesn't hold up publishing: it is listed to add later.
+    expect(screen.getByText(/1 lecturer or staff number to add later/i)).toBeInTheDocument()
     expect(screen.getByText('COSC 103 has no lecturer.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /publish to the director/i })).toBeDisabled()
+    expect(screen.queryByText(/to finish before publishing/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /publish to the director/i })).toBeEnabled()
 
     await user.click(screen.getByRole('button', { name: /^choose$/i }))
     const dialog = await screen.findByRole('dialog', { name: 'COSC 103' })
