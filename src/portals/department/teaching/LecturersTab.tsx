@@ -7,6 +7,7 @@ import {
   splitTyped,
   useBulk,
   useDeleteLecturer,
+  useDeleteLecturers,
   useSaveLecturer,
   type Board,
   type BoardLecturer,
@@ -88,17 +89,61 @@ export function LecturerPicker({ lecturers, value, onChange, onAddNew }: {
   )
 }
 
+/** A header checkbox that can show "some ticked" as well as all or none. */
+function SelectAll({ all, some, onChange }: { all: boolean; some: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <input
+      type="checkbox"
+      aria-label="Select every lecturer"
+      checked={all}
+      ref={(el) => { if (el) el.indeterminate = some && !all }}
+      onChange={(e) => onChange(e.target.checked)}
+    />
+  )
+}
+
 /** The department's own lecturer list. Not per term, so it stays editable while the teaching is published. */
 export function LecturersTab({ term, board }: { term: string | undefined; board: Board }) {
   const [editing, setEditing] = useState<BoardLecturer | 'new' | null>(null)
   const [pasting, setPasting] = useState(false)
   const remove = useDeleteLecturer(term)
+  const removeMany = useDeleteLecturers(term)
   const [ask, confirmDialog] = useConfirm()
   const bulk = useBulk(term, 'lecturers')
+  // Ticked lecturers, kept to those still on the list (one removed elsewhere drops out).
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set())
+  const selected = board.lecturers.filter((x) => ticked.has(x.id))
+  const tick = (id: string, on: boolean) => setTicked((s) => { const next = new Set(s); if (on) next.add(id); else next.delete(id); return next })
+  const teaching = selected.filter((x) => x.groups > 0)
+
+  const removeSelected = () => ask({
+    title: selected.length === 1 ? `Remove ${selected[0]!.fullName}?` : `Remove ${selected.length} lecturers?`,
+    message: (
+      <>
+        <span className="block">They come off your department&apos;s teaching list. Their accounts aren&apos;t affected.</span>
+        {teaching.length > 0 && (
+          <span className="mt-2 block text-warning">
+            {teaching.map((x) => x.fullName).join(', ')} still {teaching.length === 1 ? 'teaches' : 'teach'} groups, so nothing will be removed until
+            you untick {teaching.length === 1 ? 'them' : 'those'} or give the groups to someone else.
+          </span>
+        )}
+      </>
+    ),
+    confirmLabel: selected.length === 1 ? 'Remove lecturer' : `Remove ${selected.length} lecturers`,
+    action: async () => { await removeMany.mutateAsync(selected.map((x) => x.id)); setTicked(new Set()) },
+    errorFallback: 'Could not remove the lecturers.',
+  })
 
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {selected.length > 0 && (
+          <div className="mr-auto flex flex-wrap items-center gap-3 text-sm">
+            <span className="font-medium text-ink">{selected.length} selected</span>
+            <Button variant="danger" onClick={removeSelected}>Remove selected</Button>
+            <button type="button" onClick={() => setTicked(new Set())} className={linkButton}>Clear</button>
+          </div>
+        )}
         <Button variant="secondary" onClick={() => setPasting(true)}>Paste from Excel</Button>
         <Button onClick={() => setEditing('new')}>Add a lecturer</Button>
       </div>
@@ -106,6 +151,12 @@ export function LecturersTab({ term, board }: { term: string | undefined; board:
       <TableCard>
         <thead className="bg-surface">
           <tr>
+            <th className={`${th} w-8`}>
+              {board.lecturers.length > 0 && (
+                <SelectAll all={selected.length === board.lecturers.length} some={selected.length > 0}
+                  onChange={(on) => setTicked(on ? new Set(board.lecturers.map((x) => x.id)) : new Set())} />
+              )}
+            </th>
             <th className={th}>Name</th><th className={th}>Staff no.</th><th className={th}>FT/PT</th><th className={th}>Phone</th>
             <th className={th}>Email</th><th className={th}>Groups</th><th className={th} title="Across every department they teach for">Hours / week</th>
             <th className={th}><span className="sr-only">Actions</span></th>
@@ -113,7 +164,10 @@ export function LecturersTab({ term, board }: { term: string | undefined; board:
         </thead>
         <tbody>
           {board.lecturers.map((x) => (
-            <tr key={x.id} className={clsx('border-t border-line', !x.active && 'text-muted')}>
+            <tr key={x.id} className={clsx('border-t border-line', !x.active && 'text-muted', ticked.has(x.id) && 'bg-brand-soft')}>
+              <td className={td}>
+                <input type="checkbox" aria-label={`Select ${x.fullName}`} checked={ticked.has(x.id)} onChange={(e) => tick(x.id, e.target.checked)} />
+              </td>
               <td className={`${td} font-medium`}>{x.title} {x.fullName}{!x.active && ' (inactive)'}</td>
               <td className={td}>{x.staffNumber || <span className="text-warning">Missing</span>}</td>
               <td className={td}>{x.employmentType === 'part_time' ? 'PT' : 'FT'}</td>
@@ -136,7 +190,7 @@ export function LecturersTab({ term, board }: { term: string | undefined; board:
             </tr>
           ))}
           {board.lecturers.length === 0 && (
-            <tr><td colSpan={8} className="px-3 py-8 text-center text-muted">No lecturers on the list yet. Add them here, then give them groups on the Units tab.</td></tr>
+            <tr><td colSpan={9} className="px-3 py-8 text-center text-muted">No lecturers on the list yet. Add them here, then give them groups on the Units tab.</td></tr>
           )}
         </tbody>
       </TableCard>

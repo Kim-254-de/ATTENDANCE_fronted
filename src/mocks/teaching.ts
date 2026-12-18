@@ -21,7 +21,8 @@ const label = (c: Pick<TeachingCourse, 'programme' | 'year' | 'semester' | 'subC
   `${c.programme} Y${c.year}S${c.semester}${c.subClass ? ` (${c.subClass})` : ''}`
 const key = (code: string, group: string) => `${code.replace(/[^A-Z0-9]/gi, '').toUpperCase()}-${group.replace(/[^A-Z0-9]/gi, '').toUpperCase() || 'MAIN'}`
 
-let seq = 0
+// Above the ids seed() writes by hand ("tl-1"), so a new one never takes a seeded id.
+let seq = 100
 const id = (prefix: string) => `${prefix}-${++seq}`
 
 interface State {
@@ -69,7 +70,7 @@ export const savedExamLists = () => examListSaves
 export function resetTeaching() {
   state = seed()
   examListSaves = []
-  seq = 0
+  seq = 100
 }
 
 function board(): Board {
@@ -202,6 +203,17 @@ export function teachingHandlers(api: string, guard: () => Response | undefined 
       if (!lecturer) return fail(404, 'NOT_FOUND', 'No such lecturer on your list.')
       Object.assign(lecturer, (await request.json()) as object)
       return ok({ ...lecturer, display: lecturer.fullName })
+    })),
+    http.post(`${base}/lecturers/remove`, read(async ({ request }) => {
+      const ids = new Set(((await request.json()) as { ids: string[] }).ids)
+      const missing = [...ids].find((x) => !state.lecturers.some((l) => l.id === x))
+      if (missing) return fail(404, 'NOT_FOUND', 'No such lecturer on your list.')
+      const used = state.lecturers.filter((l) => ids.has(l.id) && state.units.some((u) => u.groups.some((g) => g.lecturerId === l.id)))
+      if (used.length) {
+        return fail(409, 'TEACHING_IN_USE', `Nothing was removed: ${used.map((l) => `${l.fullName} (teaches groups)`).join('; ')}. Untick them, or change those first.`)
+      }
+      state.lecturers = state.lecturers.filter((l) => !ids.has(l.id))
+      return ok({ removed: ids.size })
     })),
     http.delete(`${base}/lecturers/:id`, read(({ params }) => {
       if (state.units.some((u) => u.groups.some((g) => g.lecturerId === params.id))) return fail(409, 'TEACHING_IN_USE', 'This lecturer teaches groups. Change those first, or mark them inactive.')
