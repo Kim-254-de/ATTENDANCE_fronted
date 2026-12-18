@@ -71,10 +71,8 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
     if (!c) return key
     return `${c.programme || '?'} ${c.year ? `Y${c.year}S${c.semester ?? '?'}` : '(year?)'}${c.subClass ? ` (${c.subClass})` : ''}`
   }
-  const incomplete = useMemo(
-    () => Object.entries(courses).filter(([, c]) => !c.programme.trim() || !c.year || !c.semester || !c.students || c.students < 1).map(([k]) => k),
-    [courses],
-  )
+  // Nothing here stops a save: a class without a number is saved without one, to add before publishing.
+  const noNumber = useMemo(() => Object.entries(courses).filter(([, c]) => !c.students || c.students < 1).map(([k]) => k), [courses])
 
   const submit = () => {
     if (!review) return
@@ -82,7 +80,15 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
       {
         courses: review.courses.map((c) => {
           const d = courses[c.key]!
-          return { key: c.key, programme: d.programme.trim(), year: d.year!, semester: d.semester!, subClass: d.subClass.trim(), students: d.students!, mode: d.mode }
+          return {
+            key: c.key,
+            programme: d.programme.trim() || c.programmeName,
+            year: d.year || c.year || 1,
+            semester: d.semester || c.semester || 1,
+            subClass: d.subClass.trim(),
+            students: d.students && d.students > 0 ? d.students : 0,
+            mode: d.mode,
+          }
         }),
         lecturers: review.lecturers.map(({ key, title, fullName, employmentType, phone }) => ({ key, title, fullName, employmentType, phone })),
         units: review.units.map((u, i) => ({
@@ -109,7 +115,10 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
           </p>
           {saved.units.removed > 0 && <p className="text-muted">{plural(saved.units.removed, 'unit', 'units')} the document no longer lists {saved.units.removed === 1 ? 'was' : 'were'} removed.</p>}
           {saved.units.kept.length > 0 && <p className="text-warning">Kept for their exam papers or practicals, though the document no longer lists them: {saved.units.kept.join(', ')}.</p>}
-          <p className="text-muted">Add each new lecturer's staff number on the Lecturers tab before publishing to the Director.</p>
+          <p className="text-muted">
+            Before publishing to the Director, give any class still without a number of students on the Courses tab (the page lists them).
+            Lecturers' staff numbers and missing lecturers can be added later.
+          </p>
           <div className="flex justify-end"><Button onClick={onClose}>Done</Button></div>
         </div>
       </Dialog>
@@ -150,7 +159,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               {plural(review.summary.lecturers, 'lecturer', 'lecturers')} ({review.summary.newLecturers} new to your list).
             </p>
 
-            <Courses review={review} courses={courses} setCourse={setCourse} incomplete={incomplete} />
+            <Courses review={review} courses={courses} setCourse={setCourse} noNumber={noNumber} />
             <Units review={review} label={label} shares={shares} setShare={(k, v) => setShares((all) => ({ ...all, [k]: v }))} />
 
             <details>
@@ -167,7 +176,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
 
             {review.warnings.filter((w) => w.code !== 'needs_students' && w.code !== 'needs_year' && w.code !== 'no_programme_match').length > 0 && (
               <details open>
-                <summary className="cursor-pointer font-semibold text-warning">To check in the document</summary>
+                <summary className="cursor-pointer font-semibold text-warning">Worth checking in the document (doesn't stop saving)</summary>
                 <ul className="mt-1 list-disc pl-5 text-warning">
                   {review.warnings.filter((w) => w.code !== 'needs_students' && w.code !== 'needs_year' && w.code !== 'no_programme_match')
                     .map((w, i) => <li key={i}>{w.message}</li>)}
@@ -187,15 +196,16 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               <p className="text-muted">Kept for their exam papers or practicals, though the document no longer lists them: {review.keeps.join(', ')}.</p>
             )}
 
-            {incomplete.length > 0 && (
-              <p role="alert" className="text-warning">
-                {plural(incomplete.length, 'class needs', 'classes need')} a programme, year, semester or number of students before saving: they're marked in the table.
+            {noNumber.length > 0 && (
+              <p role="note" className="text-muted">
+                {plural(noNumber.length, 'class has', 'classes have')} no number of students yet (marked in the table). You can save now and
+                add the numbers on the Courses tab; they're needed before publishing to the Director.
               </p>
             )}
             {save.isError && <p role="alert" className="text-danger">{errorMessage(save.error, 'Could not save the allocation.')}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="secondary" onClick={() => setReview(null)}>Choose another document</Button>
-              <Button onClick={submit} disabled={incomplete.length > 0} loading={save.isPending}>
+              <Button onClick={submit} loading={save.isPending}>
                 Save {plural(review.units.length, 'unit', 'units')}
               </Button>
             </div>
@@ -207,14 +217,14 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
   )
 }
 
-function Courses({ review, courses, setCourse, incomplete }: {
+function Courses({ review, courses, setCourse, noNumber }: {
   review: AllocationReview
   courses: Record<string, CourseDraft>
   setCourse: (key: string, patch: Partial<CourseDraft>) => void
-  incomplete: string[]
+  noNumber: string[]
 }) {
   const num = 'input w-16'
-  const bad = new Set(incomplete)
+  const bad = new Set(noNumber)
   return (
     <div className="space-y-2">
       <h3 className="font-semibold text-ink">Classes</h3>
@@ -245,7 +255,7 @@ function Courses({ review, courses, setCourse, incomplete }: {
                     <input list="allocation-programmes" value={d.programme} onChange={(e) => setCourse(c.key, { programme: e.target.value })}
                       className="input w-44" aria-label={`Programme of ${name}`} />
                   </td>
-                  <td className={td}><input type="number" min={1} max={7} value={d.year ?? ''} onChange={(e) => setCourse(c.key, { year: e.target.value ? Number(e.target.value) : null })} className={num} aria-label={`Year of ${name}`} /></td>
+                  <td className={clsx(td, c.yearGuessed && 'bg-warning-soft/40')} title={c.yearGuessed ? 'The heading gives no year: check it' : undefined}><input type="number" min={1} max={7} value={d.year ?? ''} onChange={(e) => setCourse(c.key, { year: e.target.value ? Number(e.target.value) : null })} className={num} aria-label={`Year of ${name}`} />{c.yearGuessed && <span className="block text-xs text-warning">check</span>}</td>
                   <td className={td}><input type="number" min={1} max={3} value={d.semester ?? ''} onChange={(e) => setCourse(c.key, { semester: e.target.value ? Number(e.target.value) : null })} className={num} aria-label={`Semester of ${name}`} /></td>
                   <td className={td}><input value={d.subClass} maxLength={10} onChange={(e) => setCourse(c.key, { subClass: e.target.value.toUpperCase() })} className="input w-16" aria-label={`Group of ${name}`} /></td>
                   <td className={td}>

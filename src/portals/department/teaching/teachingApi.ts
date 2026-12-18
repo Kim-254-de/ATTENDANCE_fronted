@@ -295,6 +295,8 @@ export interface AllocationCourse {
   studentsFrom: 'document' | 'shared' | 'missing'
   mode: CourseMode
   servicing: string | null
+  /** The heading gave no year or semester: year 1 of the term's semester, to check. */
+  yearGuessed?: boolean
 }
 
 export interface AllocationLecturer {
