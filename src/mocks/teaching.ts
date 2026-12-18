@@ -1,6 +1,6 @@
 import { HttpResponse, http, type HttpResponseResolver } from 'msw'
 import type { ListedRow } from '@/portals/department/teaching/examsApi'
-import type { Board, BoardLecturer, GroupInput, TeachingCourse, TeachingUnit, Term } from '@/portals/department/teaching/teachingApi'
+import type { AllocationReview, AllocationSave, Board, BoardLecturer, GroupInput, TeachingCourse, TeachingUnit, Term } from '@/portals/department/teaching/teachingApi'
 
 /**
  * The department Teaching page's API (/departments/teaching/*), in memory, for
@@ -29,7 +29,7 @@ interface State {
   courses: TeachingCourse[]
   units: Array<Omit<TeachingUnit, 'courses' | 'servicing' | 'changedSincePublished' | 'groups'> & {
     courseIds: string[]
-    groups: Array<{ id: string; label: string; lecturerId: string | null; lectureHours: number | null; practicalHours: number | null; cfHours: number | null; members: Array<{ courseId: string; students: number | null }> }>
+    groups: Array<{ id: string; label: string; lecturerId: string | null; lecturerNote?: string; lectureHours: number | null; practicalHours: number | null; cfHours: number | null; members: Array<{ courseId: string; students: number | null }> }>
   }>
   lecturers: Array<Omit<BoardLecturer, 'groups' | 'weeklyHours' | 'display'>>
   published: { by: string; at: string; reopenedAt: string | null } | null
@@ -43,6 +43,38 @@ interface State {
 const SYNCED: Record<string, Array<{ programme: string; year: number; students: number }>> = {
   'MATH 241': [{ programme: 'BSC.MATH', year: 2, students: 80 }, { programme: 'BED.SCI', year: 2, students: 12 }],
   'MATH 446': [{ programme: 'BSC.STAT', year: 4, students: 40 }],
+}
+
+/** What the mock "reads" from any allocation document: a common unit for two classes, a class with groups, a department code for a lecturer. */
+export const ALLOCATION_REVIEW: AllocationReview = {
+  department: 'DEPARTMENT OF COMPUTER SCIENCE',
+  courses: [
+    { key: 'bcom', cohortId: 'c1', heading: 'BACHELOR OF COMMERCE Y1S2 (75 STUDENTS)', programmeName: 'BACHELOR OF COMMERCE', programme: 'BCOM', programmeMatched: true, year: 1, semester: 2, subClass: '', students: 75, studentsFrom: 'document', mode: 'regular', servicing: 'DEPARTMENT OF BUSINESS' },
+    { key: 'bplm', cohortId: 'c2', heading: 'BACHELOR OF PROCUREMENT Y1S2', programmeName: 'BACHELOR OF PROCUREMENT', programme: 'BACHELOR OF PROCUREMENT', programmeMatched: false, year: 1, semester: 2, subClass: '', students: null, studentsFrom: 'missing', mode: 'regular', servicing: 'DEPARTMENT OF BUSINESS' },
+    { key: 'agr-a', cohortId: 'c3', heading: 'BSC AGRICULTURAL EDUCATION Y1S2 (328 STUDENTS)', programmeName: 'BSC AGRICULTURAL EDUCATION', programme: 'BSC.AGED', programmeMatched: true, year: 1, semester: 2, subClass: 'A', students: 164, studentsFrom: 'document', mode: 'regular', servicing: null },
+    { key: 'agr-b', cohortId: 'c3', heading: 'BSC AGRICULTURAL EDUCATION Y1S2 (328 STUDENTS)', programmeName: 'BSC AGRICULTURAL EDUCATION', programme: 'BSC.AGED', programmeMatched: true, year: 1, semester: 2, subClass: 'B', students: 164, studentsFrom: 'document', mode: 'regular', servicing: null },
+  ],
+  lecturers: [
+    { key: 'luketutor', title: '', fullName: 'Luke Tutor', employmentType: 'full_time', phone: '0700 000 101', existingId: null },
+    { key: 'marywambui', title: 'Dr.', fullName: 'Mary Wambui', employmentType: 'full_time', phone: '0700 000 001', existingId: 'tl-1' },
+  ],
+  units: [{
+    code: 'COSC 104', title: 'Introduction to ICT Skills', weeklyHours: 3, classLength: 3, roomType: 'lecture_hall',
+    groups: [
+      { label: 'C', lecturerKey: 'luketutor', lecturerNote: '', lectureHours: 30, practicalHours: 15, cfHours: 3, members: [{ courseKey: 'bcom', students: null }, { courseKey: 'bplm', students: null }], lines: [1, 2], merged: true, shared: false },
+      { label: 'A', lecturerKey: 'marywambui', lecturerNote: '', lectureHours: 30, practicalHours: 30, cfHours: 3, members: [{ courseKey: 'agr-a', students: null }], lines: [3], merged: false, shared: false },
+      { label: 'B', lecturerKey: null, lecturerNote: 'DECIA', lectureHours: 30, practicalHours: 30, cfHours: 3, members: [{ courseKey: 'agr-b', students: null }], lines: [4], merged: false, shared: false },
+    ],
+  }],
+  skipped: [{ line: 5, code: 'COSC 281', title: 'Industrial Attachment I', why: 'Not taught on campus (attachment, teaching practice or co-ordination).' }],
+  warnings: [
+    { line: null, code: 'needs_students', message: 'Give the number of students in BACHELOR OF PROCUREMENT Y1S2: the document doesn\'t say.' },
+    { line: null, code: 'no_programme_match', message: 'BACHELOR OF PROCUREMENT isn\'t a programme the timetable system knows by that name: choose it, or keep the name.' },
+  ],
+  programmes: [{ code: 'BCOM', name: 'Bachelor of Commerce' }, { code: 'BPLM', name: 'Bachelor of Procurement and Logistics Management' }, { code: 'BSC.AGED', name: 'BSc Agricultural Education and Extension' }],
+  removes: [],
+  keeps: [],
+  summary: { courses: 4, lecturers: 2, newLecturers: 1, units: 1, groups: 3, mergedGroups: 1, mustFix: 1 },
 }
 
 function seed(): State {
@@ -88,14 +120,14 @@ function board(): Board {
       return {
         id: g.id, key: key(u.code, g.label), label: g.label, members,
         students: members.reduce((n, m) => n + (m.givenStudents ?? m.students), 0),
-        lecturerId: g.lecturerId, lecturer: l ? display(l) : null,
+        lecturerId: g.lecturerId, lecturer: l ? display(l) : null, lecturerNote: g.lecturerNote ?? '',
         lectureHours: g.lectureHours, practicalHours: g.practicalHours, cfHours: g.cfHours, meetings: [],
       }
     }),
   }))
-  const problems = state.units.length === 0
-    ? [{ code: 'no_units', message: 'Add at least one unit.', unitId: null }]
-    : units.flatMap((u) => u.groups.filter((g) => !g.lecturerId).map((g) => ({ code: 'no_lecturer', message: `${`${u.code} ${g.label}`.trim()} has no lecturer.`, unitId: u.id })))
+  const problems = state.units.length === 0 ? [{ code: 'no_units', message: 'Add at least one unit.', unitId: null }] : []
+  // A missing lecturer can be added after publishing: a notice, not a problem.
+  const notices = units.flatMap((u) => u.groups.filter((g) => !g.lecturerId && !g.lecturerNote).map((g) => ({ code: 'no_lecturer', message: `${`${u.code} ${g.label}`.trim()} has no lecturer.`, unitId: u.id })))
   const standing = state.published && !state.published.reopenedAt
   const hours = (lid: string) => units.reduce((n, u) => n + u.groups.filter((g) => g.lecturerId === lid).length * u.weeklyHours, 0)
   return {
@@ -113,6 +145,7 @@ function board(): Board {
     units,
     lecturers: state.lecturers.map((l) => ({ ...l, display: display(l), groups: units.reduce((n, u) => n + u.groups.filter((g) => g.lecturerId === l.id).length, 0), weeklyHours: hours(l.id) })),
     problems,
+    notices,
     times: { publishedVersion: null, error: null },
     summary: {
       courses: state.courses.length,
@@ -121,6 +154,7 @@ function board(): Board {
       withLecturer: units.reduce((n, u) => n + u.groups.filter((g) => g.lecturerId).length, 0),
       changed: 0,
       problems: problems.length,
+      notices: notices.length,
     },
   }
 }
@@ -192,6 +226,40 @@ export function teachingHandlers(api: string, guard: () => Response | undefined 
       return ok(null)
     })),
 
+    // The allocation document: any .docx reads as the example below (the real reading is the server's).
+    http.post(`${base}/allocation/read`, read(() => ok(ALLOCATION_REVIEW))),
+    http.post(`${base}/allocation`, edit(async ({ request }) => {
+      const body = (await request.json()) as AllocationSave
+      const courseIds = new Map<string, string>()
+      for (const c of body.courses) {
+        const label = `${c.programme} Y${c.year}S${c.semester}${c.subClass ? ` (${c.subClass})` : ''}`
+        const known = state.courses.find((x) => x.label === label)
+        if (known) Object.assign(known, { students: c.students, mode: c.mode })
+        else state.courses.push({ id: id('course'), departmentCode: 'DCOMP', programme: c.programme, year: c.year, semester: c.semester, subClass: c.subClass, label, students: c.students, mode: c.mode })
+        courseIds.set(c.key, state.courses.find((x) => x.label === label)!.id)
+      }
+      const lecturerIds = new Map<string, string>()
+      for (const l of body.lecturers) {
+        let known = state.lecturers.find((x) => x.fullName === l.fullName)
+        if (!known) {
+          known = { id: id('tl'), title: l.title, fullName: l.fullName, staffNumber: null, employmentType: l.employmentType, phone: l.phone, email: '', maxWeeklyHours: null, maxExamDuties: null, active: true }
+          state.lecturers.push(known)
+        }
+        lecturerIds.set(l.key, known.id)
+      }
+      for (const u of body.units) {
+        const groups = u.groups.map((g) => ({
+          id: id('group'), label: g.label ? `GR ${g.label}` : '', lecturerId: g.lecturerKey ? lecturerIds.get(g.lecturerKey) ?? null : null, lecturerNote: g.lecturerNote,
+          lectureHours: g.lectureHours, practicalHours: g.practicalHours, cfHours: g.cfHours,
+          members: g.members.map((m) => ({ courseId: courseIds.get(m.courseKey)!, students: m.students })),
+        }))
+        const fields = { code: u.code, title: u.title, weeklyHours: u.weeklyHours, classLength: u.classLength, roomType: u.roomType, courseIds: [...new Set(groups.flatMap((g) => g.members.map((m) => m.courseId)))], groups }
+        const known = state.units.find((x) => x.code === u.code)
+        if (known) Object.assign(known, fields)
+        else state.units.push({ id: id('unit'), ...fields })
+      }
+      return ok({ courses: { created: body.courses.length, updated: 0, removed: 0 }, lecturers: { created: body.lecturers.length, reused: 0 }, units: { created: body.units.length, updated: 0, removed: 0, kept: [] }, groups: body.units.reduce((n, u) => n + u.groups.length, 0) })
+    })),
     http.post(`${base}/lecturers`, read(async ({ request }) => {
       const body = (await request.json()) as Partial<State['lecturers'][number]>
       const lecturer = { title: '', staffNumber: null, employmentType: 'full_time' as const, phone: '', email: '', maxWeeklyHours: null, maxExamDuties: null, active: true, fullName: '', ...body, id: id('tl') }

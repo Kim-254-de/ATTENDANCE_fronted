@@ -1,10 +1,12 @@
 import clsx from 'clsx'
-import { ChevronDown, Download, Send, Unlock } from 'lucide-react'
+import { ChevronDown, Download, FileUp, Send, Unlock } from 'lucide-react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { errorMessage } from '@/lib/api'
+import { AllocationUpload } from './AllocationUpload'
 import { CoursesTab } from './CoursesTab'
 import { ExamsTab } from './ExamsTab'
 import { InvigilatorsTab } from './InvigilatorsTab'
@@ -35,6 +37,7 @@ export function TeachingPage() {
   const tab: Tab = (TABS as readonly string[]).includes(search.get('tab') ?? '') ? (search.get('tab') as Tab) : 'units'
   const board = useBoard(term)
   const publish = usePublish(term)
+  const [uploading, setUploading] = useState(false)
 
   const setParam = (key: string, value: string | null) => {
     const next = new URLSearchParams(search)
@@ -96,6 +99,11 @@ export function TeachingPage() {
             {plural(data.summary.units, 'unit', 'units')} · {data.summary.withLecturer} of {plural(data.summary.groups, 'group', 'groups')} with a lecturer
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            {!data.published && (
+              <Button variant="secondary" onClick={() => setUploading(true)}>
+                <FileUp className="size-4" aria-hidden /> Upload allocation document
+              </Button>
+            )}
             <details className="relative">
               <summary className="inline-flex h-11 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-line bg-card px-4 text-sm font-semibold text-ink hover:bg-surface [&::-webkit-details-marker]:hidden">
                 <Download className="size-4" aria-hidden /> Download <ChevronDown className="size-4" aria-hidden />
@@ -129,6 +137,19 @@ export function TeachingPage() {
           </summary>
           <ul className="mt-1 list-disc pl-5">
             {data.problems.map((p, i) => <li key={`${p.code}${i}`}>{p.message}</li>)}
+          </ul>
+        </details>
+      )}
+
+      {uploading && <AllocationUpload term={term} onClose={() => setUploading(false)} />}
+      {teachingTab && data.notices.length > 0 && (
+        <details className="rounded-xl bg-surface px-4 py-3 text-sm text-muted" open={data.notices.length <= 3}>
+          <summary className="cursor-pointer font-semibold text-ink">
+            {data.notices.length} {data.notices.length === 1 ? 'lecturer or staff number' : 'lecturers and staff numbers'} to add later
+          </summary>
+          <p className="mt-1">These don't stop you publishing. Add them when you have them and publish again.</p>
+          <ul className="mt-1 list-disc pl-5">
+            {data.notices.map((p, i) => <li key={`${p.code}${i}`}>{p.message}</li>)}
           </ul>
         </details>
       )}
@@ -182,7 +203,7 @@ function TimesTab({ board }: { board: Board }) {
           {rows.map(({ unit, group }) => (
             <tr key={group.id} className="border-t border-line align-top">
               <td className={`${td} font-medium whitespace-nowrap`}>{unit.code} {group.label}</td>
-              <td className={td}>{group.lecturer ?? '—'}</td>
+              <td className={td}>{group.lecturer ?? (group.lecturerNote ? `From ${group.lecturerNote}` : '—')}</td>
               <td className={td}>
                 {group.meetings.length
                   ? group.meetings.map((m) => <div key={`${m.dayOfWeek}${m.startTime}`}>{meetingText(m)}</div>)

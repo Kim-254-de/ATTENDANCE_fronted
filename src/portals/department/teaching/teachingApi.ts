@@ -55,6 +55,8 @@ export interface UnitGroup {
   students: number
   lecturerId: string | null
   lecturer: string | null
+  /** Who names the lecturer when the department doesn't ("DECIA", from the allocation document); '' otherwise. */
+  lecturerNote: string
   lectureHours: number | null
   practicalHours: number | null
   cfHours: number | null
@@ -112,9 +114,12 @@ export interface Board {
   otherCourses: TeachingCourse[]
   units: TeachingUnit[]
   lecturers: BoardLecturer[]
+  /** Must be fixed before publishing. */
   problems: Array<{ code: string; message: string; unitId: string | null }>
+  /** Missing lecturers and staff numbers: they can be added after publishing (publish again then). */
+  notices: Array<{ code: string; message: string; unitId: string | null }>
   times: { publishedVersion: number | null; error: string | null }
-  summary: { courses: number; units: number; groups: number; withLecturer: number; changed: number; problems: number }
+  summary: { courses: number; units: number; groups: number; withLecturer: number; changed: number; problems: number; notices: number }
 }
 
 export interface BulkResult {
@@ -273,3 +278,95 @@ export function splitTyped(typed: string): Pick<LecturerInput, 'title' | 'fullNa
     employmentType: kind?.[1]!.toLowerCase() === 'pt' ? 'part_time' : 'full_time',
   }
 }
+
+// -- the allocation document -----------------------------------------------------------------------
+
+export interface AllocationCourse {
+  key: string
+  cohortId: string
+  heading: string
+  programmeName: string
+  programme: string
+  programmeMatched: boolean
+  year: number | null
+  semester: number | null
+  subClass: string
+  students: number | null
+  studentsFrom: 'document' | 'shared' | 'missing'
+  mode: CourseMode
+  servicing: string | null
+}
+
+export interface AllocationLecturer {
+  key: string
+  title: string
+  fullName: string
+  employmentType: 'full_time' | 'part_time'
+  phone: string
+  existingId: string | null
+}
+
+export interface AllocationGroup {
+  label: string
+  lecturerKey: string | null
+  lecturerNote: string
+  lectureHours: number | null
+  practicalHours: number | null
+  cfHours: number | null
+  members: Array<{ courseKey: string; students: number | null }>
+  lines: number[]
+  merged: boolean
+  shared: boolean
+}
+
+export interface AllocationUnit {
+  code: string
+  title: string
+  weeklyHours: number
+  classLength: number
+  roomType: RoomType
+  groups: AllocationGroup[]
+}
+
+export interface AllocationReview {
+  department: string
+  courses: AllocationCourse[]
+  lecturers: AllocationLecturer[]
+  units: AllocationUnit[]
+  skipped: Array<{ line: number; code: string; title: string; why: string }>
+  warnings: Array<{ line: number | null; code: string; message: string }>
+  programmes: Array<{ code: string; name: string }>
+  removes: string[]
+  keeps: string[]
+  summary: { courses: number; lecturers: number; newLecturers: number; units: number; groups: number; mergedGroups: number; mustFix: number }
+}
+
+export interface AllocationSave {
+  courses: Array<{ key: string; programme: string; year: number; semester: number; subClass: string; students: number; mode: CourseMode }>
+  lecturers: Array<Pick<AllocationLecturer, 'key' | 'title' | 'fullName' | 'employmentType' | 'phone'>>
+  units: Array<Pick<AllocationUnit, 'code' | 'title' | 'weeklyHours' | 'classLength' | 'roomType'> & {
+    groups: Array<Pick<AllocationGroup, 'label' | 'lecturerKey' | 'lecturerNote' | 'lectureHours' | 'practicalHours' | 'cfHours' | 'members'>>
+  }>
+}
+
+export interface AllocationSaved {
+  courses: { created: number; updated: number; removed: number }
+  lecturers: { created: number; reused: number }
+  units: { created: number; updated: number; removed: number; kept: string[] }
+  groups: number
+}
+
+/** The department's course allocation (Word) read on the server into classes, lecturers, units and groups. Nothing is stored. */
+export async function readAllocation(term: string | undefined, file: File): Promise<AllocationReview> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  const { data } = await api.post<AllocationReview>(`${BASE}/allocation/read`, { file: btoa(binary) }, { params: params(term), timeout: 120_000 })
+  return data
+}
+
+/** The reviewed document saved as the department's teaching list, all at once. A big document takes a while. */
+export const useSaveAllocation = (term: string | undefined) =>
+  useSave(async (body: AllocationSave) =>
+    (await api.post<AllocationSaved>(`${BASE}/allocation`, body, { params: params(term), timeout: 300_000 })).data,
+  )

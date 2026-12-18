@@ -1,0 +1,316 @@
+import clsx from 'clsx'
+import { FileUp } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Button } from '@/components/ui/Button'
+import { Dialog } from '@/components/ui/Dialog'
+import { errorMessage } from '@/lib/api'
+import {
+  COURSE_MODES,
+  readAllocation,
+  useSaveAllocation,
+  type AllocationReview,
+  type AllocationSaved,
+  type CourseMode,
+} from './teachingApi'
+import { TableCard, td, th } from './ui'
+
+const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+interface CourseDraft {
+  programme: string
+  year: number | null
+  semester: number | null
+  subClass: string
+  students: number | null
+  mode: CourseMode
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const memberKey = (unit: number, group: number, courseKey: string) => `${unit}|${group}|${courseKey}`
+
+/**
+ * "Upload allocation document": the department's course allocation (Word, as sent to the
+ * Directorate) read on the server into its classes, lecturers, units and groups, checked here,
+ * and saved in one go as the department's teaching list. Uploading again updates the list.
+ *
+ * The rules are the Directorate's: the same unit with the same lecturer under several classes is
+ * one class of them all (one time, one room for all); a class's groups ("Group A1: ENGL/LITT (165)")
+ * are classes of their own; an option's groups share its students evenly (type the real numbers
+ * if you have them); a lecturer cell naming another department ("DECIA") leaves the lecturer to them.
+ */
+export function AllocationUpload({ term, onClose }: { term: string | undefined; onClose: () => void }) {
+  const [reading, setReading] = useState(false)
+  const [readError, setReadError] = useState<unknown>(null)
+  const [review, setReview] = useState<AllocationReview | null>(null)
+  const [courses, setCourses] = useState<Record<string, CourseDraft>>({})
+  const [shares, setShares] = useState<Record<string, number | null>>({})
+  const [saved, setSaved] = useState<AllocationSaved | null>(null)
+  const save = useSaveAllocation(term)
+
+  const read = async (file: File | undefined) => {
+    if (!file) return
+    setReading(true)
+    setReadError(null)
+    try {
+      const r = await readAllocation(term, file)
+      setReview(r)
+      setCourses(Object.fromEntries(r.courses.map((c) => [c.key, {
+        programme: c.programme, year: c.year, semester: c.semester, subClass: c.subClass, students: c.students, mode: c.mode,
+      }])))
+      setShares(Object.fromEntries(r.units.flatMap((u, i) => u.groups.flatMap((g, j) => g.members.map((m) => [memberKey(i, j, m.courseKey), m.students])))))
+    } catch (error) {
+      setReadError(error)
+    } finally {
+      setReading(false)
+    }
+  }
+
+  const setCourse = (key: string, patch: Partial<CourseDraft>) => setCourses((all) => ({ ...all, [key]: { ...all[key]!, ...patch } }))
+  const label = (key: string) => {
+    const c = courses[key]
+    if (!c) return key
+    return `${c.programme || '?'} ${c.year ? `Y${c.year}S${c.semester ?? '?'}` : '(year?)'}${c.subClass ? ` (${c.subClass})` : ''}`
+  }
+  const incomplete = useMemo(
+    () => Object.entries(courses).filter(([, c]) => !c.programme.trim() || !c.year || !c.semester || !c.students || c.students < 1).map(([k]) => k),
+    [courses],
+  )
+
+  const submit = () => {
+    if (!review) return
+    save.mutate(
+      {
+        courses: review.courses.map((c) => {
+          const d = courses[c.key]!
+          return { key: c.key, programme: d.programme.trim(), year: d.year!, semester: d.semester!, subClass: d.subClass.trim(), students: d.students!, mode: d.mode }
+        }),
+        lecturers: review.lecturers.map(({ key, title, fullName, employmentType, phone }) => ({ key, title, fullName, employmentType, phone })),
+        units: review.units.map((u, i) => ({
+          code: u.code, title: u.title, weeklyHours: u.weeklyHours, classLength: u.classLength, roomType: u.roomType,
+          groups: u.groups.map((g, j) => ({
+            label: g.label, lecturerKey: g.lecturerKey, lecturerNote: g.lecturerNote,
+            lectureHours: g.lectureHours, practicalHours: g.practicalHours, cfHours: g.cfHours,
+            members: g.members.map((m) => ({ courseKey: m.courseKey, students: shares[memberKey(i, j, m.courseKey)] ?? null })),
+          })),
+        })),
+      },
+      { onSuccess: setSaved },
+    )
+  }
+
+  if (saved) {
+    return (
+      <Dialog title="Allocation saved" onClose={onClose}>
+        <div className="space-y-3 text-sm" role="status">
+          <p className="text-success">
+            {plural(saved.units.created + saved.units.updated, 'unit', 'units')} with {plural(saved.groups, 'group', 'groups')},{' '}
+            {plural(saved.courses.created + saved.courses.updated, 'course', 'courses')} and {plural(saved.lecturers.created + saved.lecturers.reused, 'lecturer', 'lecturers')} saved
+            ({saved.units.created} new units, {saved.lecturers.created} new lecturers).
+          </p>
+          {saved.units.removed > 0 && <p className="text-muted">{plural(saved.units.removed, 'unit', 'units')} the document no longer lists {saved.units.removed === 1 ? 'was' : 'were'} removed.</p>}
+          {saved.units.kept.length > 0 && <p className="text-warning">Kept for their exam papers or practicals, though the document no longer lists them: {saved.units.kept.join(', ')}.</p>}
+          <p className="text-muted">Add each new lecturer's staff number on the Lecturers tab before publishing to the Director.</p>
+          <div className="flex justify-end"><Button onClick={onClose}>Done</Button></div>
+        </div>
+      </Dialog>
+    )
+  }
+
+  return (
+    <Dialog title="Upload allocation document" onClose={onClose} wide>
+      <div className="space-y-4 text-sm">
+        {!review && (
+          <>
+            <p className="text-muted">
+              Upload your course allocation for the semester as you send it to the Directorate (Word, .docx): the programmes with
+              their year, semester and number of students, then each unit's code, title, L, P, CF and lecturer. You'll check what was
+              read before anything is saved.
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-muted">
+              <li>A unit with the same lecturer under several programmes is taught to them together, at one time, in one room.</li>
+              <li>Groups in a heading (“Group A1: ENGL/LITT (165)”) are classes of their own; “COSC 103 Group A” is group A's class.</li>
+              <li>An option's groups (“GEOG 120 Group A–G”) share the students taking the subject evenly. Type real numbers if you have them.</li>
+              <li>A lecturer cell naming a department (“DECIA”) is left for that department; attachment and teaching practice are left out.</li>
+            </ul>
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-brand px-4 font-semibold text-white focus-within:ring-2 focus-within:ring-brand">
+              <FileUp className="size-4" aria-hidden /> {reading ? 'Reading the document…' : 'Choose the Word document'}
+              <input type="file" accept={DOCX} className="sr-only" disabled={reading} aria-label="Allocation document"
+                onChange={(e) => { void read(e.target.files?.[0]); e.target.value = '' }} />
+            </label>
+            {readError != null && <p role="alert" className="text-danger">{errorMessage(readError, 'Could not read this document.')}</p>}
+          </>
+        )}
+
+        {review && (
+          <>
+            <p className="rounded-xl bg-surface px-3 py-2">
+              Read from <b>{review.department || 'the document'}</b>: {plural(review.summary.courses, 'class', 'classes')},{' '}
+              {plural(review.summary.units, 'unit', 'units')} in {plural(review.summary.groups, 'group', 'groups')}
+              {review.summary.mergedGroups > 0 && <> ({review.summary.mergedGroups} taught to several programmes together)</>},{' '}
+              {plural(review.summary.lecturers, 'lecturer', 'lecturers')} ({review.summary.newLecturers} new to your list).
+            </p>
+
+            <Courses review={review} courses={courses} setCourse={setCourse} incomplete={incomplete} />
+            <Units review={review} label={label} shares={shares} setShare={(k, v) => setShares((all) => ({ ...all, [k]: v }))} />
+
+            <details>
+              <summary className="cursor-pointer font-semibold text-ink">Lecturers ({review.lecturers.length})</summary>
+              <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+                {review.lecturers.map((l) => (
+                  <li key={l.key}>
+                    {l.title} {l.fullName} ({l.employmentType === 'part_time' ? 'PT' : 'FT'}) {l.phone && <span className="text-muted">· {l.phone}</span>}{' '}
+                    {l.existingId ? <span className="text-muted">· on your list</span> : <span className="text-brand-ink">· new</span>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+
+            {review.warnings.filter((w) => w.code !== 'needs_students' && w.code !== 'needs_year' && w.code !== 'no_programme_match').length > 0 && (
+              <details open>
+                <summary className="cursor-pointer font-semibold text-warning">To check in the document</summary>
+                <ul className="mt-1 list-disc pl-5 text-warning">
+                  {review.warnings.filter((w) => w.code !== 'needs_students' && w.code !== 'needs_year' && w.code !== 'no_programme_match')
+                    .map((w, i) => <li key={i}>{w.message}</li>)}
+                </ul>
+              </details>
+            )}
+            {review.skipped.length > 0 && (
+              <details>
+                <summary className="cursor-pointer font-semibold text-ink">Left out ({review.skipped.length})</summary>
+                <ul className="mt-1 list-disc pl-5 text-muted">{review.skipped.map((s) => <li key={s.line}>{s.code} {s.title}: {s.why}</li>)}</ul>
+              </details>
+            )}
+            {review.removes.length > 0 && (
+              <p className="text-warning">Saving removes your units this document no longer lists: {review.removes.join(', ')}.</p>
+            )}
+            {review.keeps.length > 0 && (
+              <p className="text-muted">Kept for their exam papers or practicals, though the document no longer lists them: {review.keeps.join(', ')}.</p>
+            )}
+
+            {incomplete.length > 0 && (
+              <p role="alert" className="text-warning">
+                {plural(incomplete.length, 'class needs', 'classes need')} a programme, year, semester or number of students before saving: they're marked in the table.
+              </p>
+            )}
+            {save.isError && <p role="alert" className="text-danger">{errorMessage(save.error, 'Could not save the allocation.')}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setReview(null)}>Choose another document</Button>
+              <Button onClick={submit} disabled={incomplete.length > 0} loading={save.isPending}>
+                Save {plural(review.units.length, 'unit', 'units')}
+              </Button>
+            </div>
+            {save.isPending && <p className="text-right text-xs text-muted">A long document takes up to a minute.</p>}
+          </>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
+function Courses({ review, courses, setCourse, incomplete }: {
+  review: AllocationReview
+  courses: Record<string, CourseDraft>
+  setCourse: (key: string, patch: Partial<CourseDraft>) => void
+  incomplete: string[]
+}) {
+  const num = 'input w-16'
+  const bad = new Set(incomplete)
+  return (
+    <div className="space-y-2">
+      <h3 className="font-semibold text-ink">Classes</h3>
+      <p className="text-muted">
+        The programme is matched to the timetable system's programmes by name; where it couldn't be, choose one or keep the name.
+        Numbers marked “shared” are an even share of the class's total among its groups.
+      </p>
+      <datalist id="allocation-programmes">{review.programmes.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</datalist>
+      <div className="max-h-96 overflow-y-auto">
+        <TableCard>
+          <thead className="sticky top-0 bg-surface">
+            <tr>
+              <th className={th}>In the document</th><th className={th}>Programme</th><th className={th}>Year</th><th className={th}>Sem.</th>
+              <th className={th}>Group</th><th className={th}>Students</th><th className={th}>Mode</th>
+            </tr>
+          </thead>
+          <tbody>
+            {review.courses.map((c) => {
+              const d = courses[c.key]
+              if (!d) return null
+              const name = `${c.programmeName}${c.subClass ? ` (${c.subClass})` : ''}`
+              return (
+                <tr key={c.key} className={clsx('border-t border-line align-top', bad.has(c.key) && 'bg-warning-soft/40')}>
+                  <td className={td} title={c.heading}>
+                    {c.programmeName}{c.servicing && <span className="block text-xs text-muted">for {c.servicing.replace(/^DEPARTMENT OF /i, '')}</span>}
+                  </td>
+                  <td className={clsx(td, !c.programmeMatched && 'bg-warning-soft/40')}>
+                    <input list="allocation-programmes" value={d.programme} onChange={(e) => setCourse(c.key, { programme: e.target.value })}
+                      className="input w-44" aria-label={`Programme of ${name}`} />
+                  </td>
+                  <td className={td}><input type="number" min={1} max={7} value={d.year ?? ''} onChange={(e) => setCourse(c.key, { year: e.target.value ? Number(e.target.value) : null })} className={num} aria-label={`Year of ${name}`} /></td>
+                  <td className={td}><input type="number" min={1} max={3} value={d.semester ?? ''} onChange={(e) => setCourse(c.key, { semester: e.target.value ? Number(e.target.value) : null })} className={num} aria-label={`Semester of ${name}`} /></td>
+                  <td className={td}><input value={d.subClass} maxLength={10} onChange={(e) => setCourse(c.key, { subClass: e.target.value.toUpperCase() })} className="input w-16" aria-label={`Group of ${name}`} /></td>
+                  <td className={td}>
+                    <input type="number" min={1} max={5000} value={d.students ?? ''} onChange={(e) => setCourse(c.key, { students: e.target.value ? Number(e.target.value) : null })}
+                      className="input w-24" aria-label={`Students of ${name}`} />
+                    {c.studentsFrom === 'shared' && <span className="block text-xs text-muted">shared</span>}
+                  </td>
+                  <td className={td}>
+                    <select value={d.mode} onChange={(e) => setCourse(c.key, { mode: e.target.value as CourseMode })} className="input w-auto" aria-label={`Mode of ${name}`}>
+                      {Object.entries(COURSE_MODES).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                    </select>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </TableCard>
+      </div>
+    </div>
+  )
+}
+
+function Units({ review, label, shares, setShare }: {
+  review: AllocationReview
+  label: (courseKey: string) => string
+  shares: Record<string, number | null>
+  setShare: (key: string, value: number | null) => void
+}) {
+  const lecturers = new Map(review.lecturers.map((l) => [l.key, `${l.title ? `${l.title} ` : ''}${l.fullName}`]))
+  return (
+    <div className="space-y-2">
+      <h3 className="font-semibold text-ink">Units and their classes</h3>
+      <div className="max-h-[28rem] space-y-1 overflow-y-auto rounded-xl border border-line p-2">
+        {review.units.map((u, i) => (
+          <details key={u.code} className="rounded-lg px-2 py-1 hover:bg-surface" open={review.units.length <= 3}>
+            <summary className="cursor-pointer">
+              <b>{u.code}</b> {u.title} <span className="text-muted">· {u.weeklyHours} h a week · {plural(u.groups.length, 'class', 'classes')}</span>
+              {u.groups.some((g) => g.merged) && <span className="ml-2 rounded-full bg-brand-soft px-2 text-xs text-brand-ink">programmes together</span>}
+            </summary>
+            <ul className="mt-1 space-y-1 pl-4">
+              {u.groups.map((g, j) => (
+                <li key={`${g.label}${j}`}>
+                  <span className="font-medium">{g.label ? `GR ${g.label}` : 'Whole class'}</span>{' · '}
+                  {g.lecturerKey ? lecturers.get(g.lecturerKey) : g.lecturerNote
+                    ? <span className="text-muted">lecturer from {g.lecturerNote}</span>
+                    : <span className="text-warning">no lecturer</span>}
+                  {g.merged && <span className="text-brand-ink"> · together, one time and room</span>}
+                  <span className="block text-muted">
+                    {g.members.map((m, k) => (
+                      <span key={m.courseKey}>
+                        {k > 0 && ', '}{label(m.courseKey)}
+                        {g.shared && (
+                          <input type="number" min={1} max={5000} value={shares[memberKey(i, j, m.courseKey)] ?? ''}
+                            onChange={(e) => setShare(memberKey(i, j, m.courseKey), e.target.value ? Number(e.target.value) : null)}
+                            className="input ml-1 inline-block h-7 w-16 py-0" aria-label={`${u.code} GR ${g.label} students of ${label(m.courseKey)}`} />
+                        )}
+                      </span>
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))}
+      </div>
+    </div>
+  )
+}
