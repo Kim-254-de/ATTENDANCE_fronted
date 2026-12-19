@@ -104,8 +104,23 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
   // Nothing here stops a save: a class without a number is saved without one, to add before publishing.
   const noNumber = useMemo(() => Object.entries(courses).filter(([, c]) => !c.students || c.students < 1).map(([k]) => k), [courses])
 
+  // The programme a class is saved under: what's typed, else the name read from the document.
+  // The server needs one of at most 64 letters; say which classes lack one rather than send them.
+  const programmeOf = (key: string) => (courses[key]?.programme.trim() || review?.courses.find((c) => c.key === key)?.programmeName.trim() || '')
+  const noProgramme = useMemo(
+    () => (review?.courses ?? []).filter((c) => !programmeOf(c.key) || programmeOf(c.key).length > 64).map((c) => c.key),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [courses, review],
+  )
+  const [blocked, setBlocked] = useState(false)
+
   const submit = () => {
     if (!review) return
+    if (noProgramme.length > 0) {
+      setBlocked(true)
+      return
+    }
+    setBlocked(false)
     save.mutate(
       {
         courses: review.courses.map((c) => {
@@ -231,7 +246,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               {readError != null && <p role="alert" className="text-danger">{readMessage(readError)}</p>}
             </div>
 
-            <Courses review={review} courses={courses} setCourse={setCourse} noNumber={noNumber} />
+            <Courses review={review} courses={courses} setCourse={setCourse} noNumber={noNumber} noProgramme={noProgramme} />
             <Units review={review} label={label} shares={shares} setShare={(k, v) => setShares((all) => ({ ...all, [k]: v }))} />
 
             <details>
@@ -274,6 +289,12 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
                 add the numbers on the Courses tab; they're needed before publishing to the Director.
               </p>
             )}
+            {blocked && noProgramme.length > 0 && (
+              <p role="alert" className="text-danger">
+                Give a programme (at most 64 letters) for {plural(noProgramme.length, 'class', 'classes')} marked in red in the Classes table:{' '}
+                {noProgramme.map((k) => review.courses.find((c) => c.key === k)?.heading.slice(0, 60)).join('; ')}.
+              </p>
+            )}
             {save.isError && <p role="alert" className="text-danger">{errorMessage(save.error, 'Could not save the allocation.')}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="secondary" onClick={() => { setReview(null); setFiles([]); setReadError(null) }}>Start again with other documents</Button>
@@ -289,14 +310,17 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
   )
 }
 
-function Courses({ review, courses, setCourse, noNumber }: {
+function Courses({ review, courses, setCourse, noNumber, noProgramme }: {
   review: AllocationReview
   courses: Record<string, CourseDraft>
   setCourse: (key: string, patch: Partial<CourseDraft>) => void
   noNumber: string[]
+  /** Classes with no programme (or one over 64 letters): they can't be saved until one is given. */
+  noProgramme: string[]
 }) {
   const num = 'input w-16'
   const bad = new Set(noNumber)
+  const unnamed = new Set(noProgramme)
   return (
     <div className="space-y-2">
       <h3 className="font-semibold text-ink">Classes</h3>
@@ -317,15 +341,16 @@ function Courses({ review, courses, setCourse, noNumber }: {
             {review.courses.map((c) => {
               const d = courses[c.key]
               if (!d) return null
-              const name = `${c.programmeName}${c.subClass ? ` (${c.subClass})` : ''}`
+              const name = `${c.programmeName || c.heading.slice(0, 60)}${c.subClass ? ` (${c.subClass})` : ''}`
               return (
                 <tr key={c.key} className={clsx('border-t border-line align-top', bad.has(c.key) && 'bg-warning-soft/40')}>
                   <td className={td} title={c.heading}>
-                    {c.programmeName}{c.servicing && <span className="block text-xs text-muted">for {c.servicing.replace(/^DEPARTMENT OF /i, '')}</span>}
+                    {c.programmeName || <span className="text-danger">{c.heading.slice(0, 60)}</span>}{c.servicing && <span className="block text-xs text-muted">for {c.servicing.replace(/^DEPARTMENT OF /i, '')}</span>}
                   </td>
-                  <td className={clsx(td, !c.programmeMatched && 'bg-warning-soft/40')}>
-                    <input list="allocation-programmes" value={d.programme} onChange={(e) => setCourse(c.key, { programme: e.target.value })}
-                      className="input w-44" aria-label={`Programme of ${name}`} />
+                  <td className={clsx(td, unnamed.has(c.key) ? 'bg-danger-soft' : !c.programmeMatched && 'bg-warning-soft/40')}>
+                    <input list="allocation-programmes" value={d.programme} maxLength={64} onChange={(e) => setCourse(c.key, { programme: e.target.value })}
+                      className="input w-44" aria-label={`Programme of ${name}`} aria-invalid={unnamed.has(c.key) || undefined} />
+                    {unnamed.has(c.key) && <span className="block text-xs text-danger">give the programme</span>}
                   </td>
                   <td className={clsx(td, c.yearGuessed && 'bg-warning-soft/40')} title={c.yearGuessed ? 'The heading gives no year: check it' : undefined}><input type="number" min={1} max={7} value={d.year ?? ''} onChange={(e) => setCourse(c.key, { year: e.target.value ? Number(e.target.value) : null })} className={num} aria-label={`Year of ${name}`} />{c.yearGuessed && <span className="block text-xs text-warning">check</span>}</td>
                   <td className={td}><input type="number" min={1} max={3} value={d.semester ?? ''} onChange={(e) => setCourse(c.key, { semester: e.target.value ? Number(e.target.value) : null })} className={num} aria-label={`Semester of ${name}`} /></td>
