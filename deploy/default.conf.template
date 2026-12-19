@@ -21,6 +21,9 @@ server {
   # through a variable lets nginx boot even while the API is still down.
   resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
   location /api/ {
+    # nginx's default (1 MB) refused a department's allocation documents sent together. The API
+    # sets each route's own limit (21 MB at most: allocation/read), so let that much through.
+    client_max_body_size 25m;
     set $api_upstream ${API_UPSTREAM};
     proxy_pass $api_upstream;
     proxy_set_header Host $host;

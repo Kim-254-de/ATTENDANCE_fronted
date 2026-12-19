@@ -1,3 +1,4 @@
+import { AxiosError } from 'axios'
 import clsx from 'clsx'
 import { FilePlus, FileUp, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -15,6 +16,7 @@ import {
 } from './teachingApi'
 import { TableCard, td, th } from './ui'
 
+const MAX_ALLOCATION_BYTES = 11 * 1024 * 1024
 const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
 interface CourseDraft {
@@ -26,6 +28,9 @@ interface CourseDraft {
   mode: CourseMode
 }
 
+/** A server's answer says what went wrong; so does a check this page makes before sending (too many files, too big). */
+const readMessage = (error: unknown) =>
+  error instanceof AxiosError || !(error instanceof Error) ? errorMessage(error, 'Could not read this document.') : error.message
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const memberKey = (unit: number, group: number, courseKey: string) => `${unit}|${group}|${courseKey}`
 
@@ -56,6 +61,12 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
     if (next.length === 0) return
     if (next.length > MAX_ALLOCATION_FILES) {
       setReadError(new Error(`Upload at most ${MAX_ALLOCATION_FILES} documents at once.`))
+      return
+    }
+    // The server takes 15 MB of documents together (as sent: about 11 MB of Word files).
+    const total = next.reduce((n, f) => n + f.size, 0)
+    if (total > MAX_ALLOCATION_BYTES) {
+      setReadError(new Error(`These documents come to ${(total / 1024 / 1024).toFixed(1)} MB; together they can be at most 11 MB.`))
       return
     }
     setReading(true)
@@ -169,7 +180,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               <input type="file" accept={DOCX} multiple className="sr-only" disabled={reading} aria-label="Allocation documents"
                 onChange={(e) => { add(e.target.files); e.target.value = '' }} />
             </label>
-            {readError != null && <p role="alert" className="text-danger">{errorMessage(readError, 'Could not read this document.')}</p>}
+            {readError != null && <p role="alert" className="text-danger">{readMessage(readError)}</p>}
           </>
         )}
 
@@ -217,7 +228,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
                 Adding or removing a document reads them all again{several ? '; line numbers below count on across the documents' : ''}.
                 Numbers and changes typed below are read afresh too.
               </p>
-              {readError != null && <p role="alert" className="text-danger">{errorMessage(readError, 'Could not read this document.')}</p>}
+              {readError != null && <p role="alert" className="text-danger">{readMessage(readError)}</p>}
             </div>
 
             <Courses review={review} courses={courses} setCourse={setCourse} noNumber={noNumber} />
