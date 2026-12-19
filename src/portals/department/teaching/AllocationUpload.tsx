@@ -112,11 +112,26 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [courses, review],
   )
+  // Two classes that would be one class on the list (same programme, year, semester and group):
+  // the server refuses the save. Both are marked, for the department to give one another group or year.
+  const twins = useMemo(() => {
+    const byClass = new Map<string, string[]>()
+    for (const c of review?.courses ?? []) {
+      const d = courses[c.key]
+      if (!d) continue
+      const name = programmeOf(c.key).split(/\s+/).join(' ').toUpperCase()
+      if (!name) continue
+      const k = [name, d.year || c.year || 1, d.semester || c.semester || 1, d.subClass.trim().toUpperCase()].join('|')
+      byClass.set(k, [...(byClass.get(k) ?? []), c.key])
+    }
+    return [...byClass.values()].filter((keys) => keys.length > 1).flat()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courses, review])
   const [blocked, setBlocked] = useState(false)
 
   const submit = () => {
     if (!review) return
-    if (noProgramme.length > 0) {
+    if (noProgramme.length > 0 || twins.length > 0) {
       setBlocked(true)
       return
     }
@@ -246,7 +261,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               {readError != null && <p role="alert" className="text-danger">{readMessage(readError)}</p>}
             </div>
 
-            <Courses review={review} courses={courses} setCourse={setCourse} noNumber={noNumber} noProgramme={noProgramme} />
+            <Courses review={review} courses={courses} setCourse={setCourse} noNumber={noNumber} noProgramme={noProgramme} twins={twins} />
             <Units review={review} label={label} shares={shares} setShare={(k, v) => setShares((all) => ({ ...all, [k]: v }))} />
 
             <details>
@@ -295,6 +310,12 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
                 {noProgramme.map((k) => review.courses.find((c) => c.key === k)?.heading.slice(0, 60)).join('; ')}.
               </p>
             )}
+            {blocked && twins.length > 0 && (
+              <p role="alert" className="text-danger">
+                These classes would be the same class (programme, year, semester and group) and can&apos;t both be saved: give one of each pair another group (e.g. B) or year, marked in red in the Classes table:{' '}
+                {twins.map((k) => review.courses.find((c) => c.key === k)?.heading.slice(0, 60)).join('; ')}.
+              </p>
+            )}
             {save.isError && <p role="alert" className="text-danger">{errorMessage(save.error, 'Could not save the allocation.')}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="secondary" onClick={() => { setReview(null); setFiles([]); setReadError(null) }}>Start again with other documents</Button>
@@ -310,17 +331,20 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
   )
 }
 
-function Courses({ review, courses, setCourse, noNumber, noProgramme }: {
+function Courses({ review, courses, setCourse, noNumber, noProgramme, twins }: {
   review: AllocationReview
   courses: Record<string, CourseDraft>
   setCourse: (key: string, patch: Partial<CourseDraft>) => void
   noNumber: string[]
   /** Classes with no programme (or one over 64 letters): they can't be saved until one is given. */
   noProgramme: string[]
+  /** Classes that would be saved as one class with another of the upload. */
+  twins: string[]
 }) {
   const num = 'input w-16'
   const bad = new Set(noNumber)
   const unnamed = new Set(noProgramme)
+  const twin = new Set(twins)
   return (
     <div className="space-y-2">
       <h3 className="font-semibold text-ink">Classes</h3>
@@ -354,7 +378,11 @@ function Courses({ review, courses, setCourse, noNumber, noProgramme }: {
                   </td>
                   <td className={clsx(td, c.yearGuessed && 'bg-warning-soft/40')} title={c.yearGuessed ? 'The heading gives no year: check it' : undefined}><input type="number" min={1} max={7} value={d.year ?? ''} onChange={(e) => setCourse(c.key, { year: e.target.value ? Number(e.target.value) : null })} className={num} aria-label={`Year of ${name}`} />{c.yearGuessed && <span className="block text-xs text-warning">check</span>}</td>
                   <td className={td}><input type="number" min={1} max={3} value={d.semester ?? ''} onChange={(e) => setCourse(c.key, { semester: e.target.value ? Number(e.target.value) : null })} className={num} aria-label={`Semester of ${name}`} /></td>
-                  <td className={td}><input value={d.subClass} maxLength={10} onChange={(e) => setCourse(c.key, { subClass: e.target.value.toUpperCase() })} className="input w-16" aria-label={`Group of ${name}`} /></td>
+                  <td className={clsx(td, twin.has(c.key) && 'bg-danger-soft')}>
+                    <input value={d.subClass} maxLength={10} onChange={(e) => setCourse(c.key, { subClass: e.target.value.toUpperCase() })} className="input w-16"
+                      aria-label={`Group of ${name}`} aria-invalid={twin.has(c.key) || undefined} />
+                    {twin.has(c.key) && <span className="block text-xs text-danger">same class as another</span>}
+                  </td>
                   <td className={td}>
                     <input type="number" min={1} max={5000} value={d.students ?? ''} onChange={(e) => setCourse(c.key, { students: e.target.value ? Number(e.target.value) : null })}
                       className="input w-24" aria-label={`Students of ${name}`} />

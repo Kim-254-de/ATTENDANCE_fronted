@@ -372,7 +372,7 @@ const base64 = async (file: File) => {
 }
 
 /** The most allocation documents read together. */
-export const MAX_ALLOCATION_FILES = 10
+export const MAX_ALLOCATION_FILES = 20
 
 /** The department's allocation documents read on the server as one allocation, and planned. Nothing is stored. */
 export async function readAllocation(term: string | undefined, files: File[]): Promise<AllocationReview> {
