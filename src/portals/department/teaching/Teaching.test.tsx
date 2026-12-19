@@ -159,6 +159,27 @@ describe('department teaching', () => {
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('asks for another group when two classes would be saved as one', async () => {
+    // Two headings of one programme with no year ("… (14 STUDENTS)" and "… (UPGRADING) (4 STUDENTS)" read alike).
+    const twin = { ...ALLOCATION_REVIEW.courses[0]!, key: 'bcom-2', cohortId: 'c9', heading: 'BACHELOR OF COMMERCE (UPGRADING) (4 STUDENTS)', students: 4 }
+    server.use(http.post('*/departments/teaching/allocation/read', () =>
+      HttpResponse.json({ success: true, data: { ...ALLOCATION_REVIEW, courses: [...ALLOCATION_REVIEW.courses, twin] } })))
+    let saved = 0
+    server.use(http.post('*/departments/teaching/allocation', () => { saved += 1; return HttpResponse.json({ success: true, data: {} }) }))
+    const user = await openTeaching()
+    await user.click(screen.getByRole('button', { name: /upload allocation document/i }))
+    const dialog = await screen.findByRole('dialog', { name: /upload allocation document/i })
+    await user.upload(within(dialog).getByLabelText(/allocation document/i), new File(['x'], 'DHSC.docx'))
+
+    await user.click(await within(dialog).findByRole('button', { name: /save 1 unit/i }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/would be the same class .*BACHELOR OF COMMERCE Y1S2 \(75 STUDENTS\); BACHELOR OF COMMERCE \(UPGRADING\) \(4 STUDENTS\)\./)
+    expect(saved).toBe(0)
+    const groups = within(dialog).getAllByLabelText('Group of BACHELOR OF COMMERCE')
+    expect(groups.map((g) => g.getAttribute('aria-invalid'))).toEqual(['true', 'true'])
+    await user.type(groups[1]!, 'U')
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('reads several allocation documents together, and lets one be added or removed', async () => {
     const user = await openTeaching()
     await user.click(screen.getByRole('button', { name: /upload allocation document/i }))
