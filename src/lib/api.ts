@@ -76,6 +76,8 @@ export function errorMessage(err: unknown, fallback = 'Something went wrong. Ple
     if (!err.response) return 'Cannot reach the server. Check your connection.'
     if (err.response.status === 429) return 'Too many attempts. Please wait a moment and try again.'
     const body = err.response.data as ApiErrorBody | undefined
+    // Our API says what is too big; a proxy in front of it sends only an HTML page.
+    if (err.response.status === 413) return body?.message ?? 'What you sent is too big for the server. Try smaller or fewer files.'
     // A coded 5xx came from our API, which only ever sends safe, user-facing messages (e.g.
     // ERP_UNAVAILABLE explains the staff records system is down). An uncoded one is a proxy page.
     if (err.response.status >= 500) return body?.code && body.message ? body.message : 'The server had a problem. Please try again shortly.'

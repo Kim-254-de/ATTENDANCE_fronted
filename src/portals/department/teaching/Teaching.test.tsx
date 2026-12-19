@@ -1,8 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { afterEach, vi } from 'vitest'
 import { env } from '@/lib/env'
 import { renderApp } from '@/test/renderApp'
+import { server } from '@/test/setup'
 import { answerConfirm } from '@/test/confirmDialog'
 import { typedCodes } from './examsApi'
 import { savedExamLists } from '@/mocks/teaching'
@@ -152,6 +154,22 @@ describe('department teaching', () => {
     expect(await within(dialog).findByRole('heading', { name: 'Documents (2)' })).toBeInTheDocument()
     expect(within(dialog).queryByText('ODEL.docx')).not.toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: /save 1 unit/i })).toBeEnabled()
+  })
+
+  it('says when the documents are too big, before sending and when a proxy refuses them', async () => {
+    const user = await openTeaching()
+    await user.click(screen.getByRole('button', { name: /upload allocation document/i }))
+    const dialog = await screen.findByRole('dialog', { name: /upload allocation document/i })
+    const huge = new File(['x'], 'HUGE.docx')
+    Object.defineProperty(huge, 'size', { value: 12 * 1024 * 1024 })
+    await user.upload(within(dialog).getByLabelText('Allocation documents'), huge)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('These documents come to 12.0 MB; together they can be at most 11 MB.')
+
+    // A proxy in front of the API answers 413 with an HTML page, not our JSON.
+    server.use(http.post('*/departments/teaching/allocation/read', () =>
+      new HttpResponse('<html><center>413 Request Entity Too Large</center></html>', { status: 413, headers: { 'Content-Type': 'text/html' } })))
+    await user.upload(within(dialog).getByLabelText('Allocation documents'), [new File(['a'], 'A.docx'), new File(['b'], 'B.docx')])
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('What you sent is too big for the server. Try smaller or fewer files.'))
   })
 
   it('removes the allocation, keeping the lecturers when asked to', async () => {
