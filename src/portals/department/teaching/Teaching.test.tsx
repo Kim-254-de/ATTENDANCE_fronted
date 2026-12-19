@@ -136,6 +136,24 @@ describe('department teaching', () => {
     expect(screen.getByRole('button', { name: /publish to the director/i })).toBeEnabled()
   })
 
+  it('reads several allocation documents together, and lets one be added or removed', async () => {
+    const user = await openTeaching()
+    await user.click(screen.getByRole('button', { name: /upload allocation document/i }))
+    const dialog = await screen.findByRole('dialog', { name: /upload allocation document/i })
+    await user.upload(within(dialog).getByLabelText('Allocation documents'), [new File(['a'], 'REGULAR.docx'), new File(['b'], 'ODEL.docx')])
+
+    expect(await within(dialog).findByRole('heading', { name: 'Documents (2)' })).toBeInTheDocument()
+    expect(within(dialog).getByText(/lines 4–6/)).toBeInTheDocument()
+    await user.upload(within(dialog).getByLabelText('Add allocation documents'), new File(['c'], 'SERVICING.docx'))
+    expect(await within(dialog).findByRole('heading', { name: 'Documents (3)' })).toBeInTheDocument()
+    expect(within(dialog).getByText('SERVICING.docx')).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove ODEL.docx' }))
+    expect(await within(dialog).findByRole('heading', { name: 'Documents (2)' })).toBeInTheDocument()
+    expect(within(dialog).queryByText('ODEL.docx')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /save 1 unit/i })).toBeEnabled()
+  })
+
   it('removes the allocation, keeping the lecturers when asked to', async () => {
     const user = await openTeaching()
     await user.click(screen.getByRole('button', { name: /remove allocation/i }))
