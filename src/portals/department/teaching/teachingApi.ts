@@ -155,9 +155,10 @@ export interface GroupInput {
 
 export interface GroupPatch {
   lecturerId: string | null
-  lectureHours: number | null
-  practicalHours: number | null
-  cfHours: number | null
+  /** Left out while the list is published: only the lecturer may change then. */
+  lectureHours?: number | null
+  practicalHours?: number | null
+  cfHours?: number | null
 }
 
 export interface LecturerInput {

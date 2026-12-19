@@ -55,6 +55,13 @@ describe('department teaching', () => {
     expect(publish).toBeEnabled()
     await user.click(publish)
     expect(await screen.findByText(/published to the director by dept officer/i)).toBeInTheDocument()
+    // While published, the lecturer can still change (it goes on the published timetable); the hours can't.
+    await user.click(screen.getByRole('button', { name: /^change$/i }))
+    const named = await screen.findByRole('dialog', { name: 'COSC 103' })
+    expect(within(named).getByText(/goes straight onto the Director's published timetable/i)).toBeInTheDocument()
+    expect(within(named).queryByLabelText(/^L$/)).not.toBeInTheDocument()
+    await user.click(within(named).getByRole('button', { name: /^save$/i }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'COSC 103' })).not.toBeInTheDocument())
     // Locked until reopened.
     expect(screen.queryByRole('button', { name: /add a unit/i })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /reopen/i }))
