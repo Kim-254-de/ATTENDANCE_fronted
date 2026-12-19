@@ -7,7 +7,7 @@ import { renderApp } from '@/test/renderApp'
 import { server } from '@/test/setup'
 import { answerConfirm } from '@/test/confirmDialog'
 import { typedCodes } from './examsApi'
-import { savedExamLists } from '@/mocks/teaching'
+import { ALLOCATION_REVIEW, savedExamLists } from '@/mocks/teaching'
 
 /**
  * The department's Teaching page, against the in-memory teaching API
@@ -136,6 +136,27 @@ describe('department teaching', () => {
     // The missing number is listed to add later, and publishing goes ahead.
     expect(screen.getByText('Give the number of students in BACHELOR OF PROCUREMENT Y1S2 on the Courses tab.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /publish to the director/i })).toBeEnabled()
+  })
+
+  it('asks for the programme of a class the document gives none, instead of sending it', async () => {
+    // "YEAR 4 SEMESTER 2 CORE COURSES" under no programme heading reads with no programme.
+    const nameless = { ...ALLOCATION_REVIEW.courses[1]!, heading: 'YEAR 4 SEMESTER 2 CORE COURSES', programmeName: '', programme: '', programmeMatched: false }
+    server.use(http.post('*/departments/teaching/allocation/read', () =>
+      HttpResponse.json({ success: true, data: { ...ALLOCATION_REVIEW, courses: ALLOCATION_REVIEW.courses.map((c) => (c.key === 'bplm' ? nameless : c)) } })))
+    let saved = 0
+    server.use(http.post('*/departments/teaching/allocation', () => { saved += 1; return HttpResponse.json({ success: true, data: {} }) }))
+    const user = await openTeaching()
+    await user.click(screen.getByRole('button', { name: /upload allocation document/i }))
+    const dialog = await screen.findByRole('dialog', { name: /upload allocation document/i })
+    await user.upload(within(dialog).getByLabelText(/allocation document/i), new File(['x'], 'DBSC.docx'))
+
+    await user.click(await within(dialog).findByRole('button', { name: /save 1 unit/i }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Give a programme (at most 64 letters) for 1 class marked in red in the Classes table: YEAR 4 SEMESTER 2 CORE COURSES.')
+    expect(saved).toBe(0)
+    const programme = within(dialog).getByLabelText('Programme of YEAR 4 SEMESTER 2 CORE COURSES')
+    expect(programme).toHaveAttribute('aria-invalid', 'true')
+    await user.type(programme, 'BSC.PMC')
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('reads several allocation documents together, and lets one be added or removed', async () => {
