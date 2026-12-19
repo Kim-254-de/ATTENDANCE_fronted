@@ -223,10 +223,17 @@ export function teachingHandlers(api: string, guard: () => Response | undefined 
       })
       return ok({ id: unit.id, groups: unit.groups.length })
     })),
-    http.patch(`${base}/groups/:id`, edit(async ({ params, request }) => {
+    // Only the lecturer may change while the list is published (named later); hours need it reopened.
+    http.patch(`${base}/groups/:id`, read(async ({ params, request }) => {
       const group = state.units.flatMap((u) => u.groups).find((g) => g.id === params.id)
       if (!group) return fail(404, 'NOT_FOUND', 'No such group in your department.')
-      Object.assign(group, (await request.json()) as object)
+      const patch = (await request.json()) as Record<string, unknown>
+      const onlyLecturer = Object.keys(patch).every((k) => k === 'lecturerId')
+      if (!onlyLecturer) {
+        const refused = locked()
+        if (refused) return refused
+      }
+      Object.assign(group, patch)
       return ok(null)
     })),
 

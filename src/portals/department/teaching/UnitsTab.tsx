@@ -123,9 +123,8 @@ export function UnitsTab({ term, board }: { term: string | undefined; board: Boa
                   {g.lecturer ?? (g.lecturerNote
                     ? <span className="text-muted">Lecturer from {g.lecturerNote}</span>
                     : <span className="text-warning">No lecturer</span>)}
-                  {editable && (
-                    <button onClick={() => setTeaching({ unit: u, group: g })} className={`ml-2 ${linkButton}`}>{g.lecturer ? 'Change' : 'Choose'}</button>
-                  )}
+                  {/* Lecturers can be named after publishing too: the Generator takes them into the published timetable. */}
+                  <button onClick={() => setTeaching({ unit: u, group: g })} className={`ml-2 ${linkButton}`}>{g.lecturer ? 'Change' : 'Choose'}</button>
                 </td>
                 <td className={td}>{hours(g.lectureHours)}</td>
                 <td className={td}>{hours(g.practicalHours)}</td>
@@ -143,7 +142,7 @@ export function UnitsTab({ term, board }: { term: string | undefined; board: Boa
       </TableCard>
       {editing && <UnitForm term={term} board={board} unit={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       {splitting && <GroupsForm term={term} unit={splitting} onClose={() => setSplitting(null)} />}
-      {teaching && <GroupForm term={term} board={board} {...teaching} onClose={() => setTeaching(null)} />}
+      {teaching && <GroupForm term={term} board={board} {...teaching} lecturerOnly={!editable} onClose={() => setTeaching(null)} />}
       {pasting === 'units' && (
         <BulkPaste title="Paste units" columns={UNIT_COLUMNS} templateName="units.csv" submit={(rows) => bulkUnits.mutateAsync(rows)} onClose={() => setPasting(null)} />
       )}
@@ -346,11 +345,13 @@ function GroupsForm({ term, unit, onClose }: { term: string | undefined; unit: T
 }
 
 /** A group's lecturer (from the department's list, or added here) and its L / P / CF hours. */
-function GroupForm({ term, board, unit, group, onClose }: {
+function GroupForm({ term, board, unit, group, lecturerOnly, onClose }: {
   term: string | undefined
   board: Board
   unit: TeachingUnit
   group: UnitGroup
+  /** The list is published: only the lecturer can change (it goes on the published timetable). */
+  lecturerOnly: boolean
   onClose: () => void
 }) {
   const save = useSaveGroup(term)
@@ -364,7 +365,12 @@ function GroupForm({ term, board, unit, group, onClose }: {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     save.mutate(
-      { id: group.id, body: { lecturerId: lecturer || null, lectureHours: toNumber(l), practicalHours: toNumber(p), cfHours: toNumber(cf) } },
+      {
+        id: group.id,
+        body: lecturerOnly
+          ? { lecturerId: lecturer || null }
+          : { lecturerId: lecturer || null, lectureHours: toNumber(l), practicalHours: toNumber(p), cfHours: toNumber(cf) },
+      },
       { onSuccess: onClose },
     )
   }
@@ -375,11 +381,19 @@ function GroupForm({ term, board, unit, group, onClose }: {
         <form onSubmit={submit} className="space-y-4">
           <p className="text-sm text-muted">{unit.title} · {group.members.map((m) => m.label).join(', ')} · {group.students} students</p>
           <LecturerPicker lecturers={active} value={lecturer} onChange={setLecturer} onAddNew={setAdding} />
+          {lecturerOnly && (
+            <p className="text-sm text-muted">
+              Your list is published: the lecturer you choose goes straight onto the Director's published timetable, with the class
+              staying where it is. To change the hours, reopen the list.
+            </p>
+          )}
+          {!lecturerOnly && (
           <div className="grid grid-cols-3 gap-3">
             <Field label="L"><input type="number" min={0} step={0.5} value={l} onChange={(e) => setL(e.target.value)} className="input" /></Field>
             <Field label="P"><input type="number" min={0} step={0.5} value={p} onChange={(e) => setP(e.target.value)} className="input" /></Field>
             <Field label="CF"><input type="number" min={0} step={0.5} value={cf} onChange={(e) => setCf(e.target.value)} className="input" /></Field>
           </div>
+          )}
           {save.isError && <p role="alert" className="text-sm text-danger">{errorMessage(save.error)}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
