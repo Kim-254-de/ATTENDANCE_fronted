@@ -7,6 +7,7 @@ import { renderApp } from '@/test/renderApp'
 import { server } from '@/test/setup'
 import { answerConfirm } from '@/test/confirmDialog'
 import { typedCodes } from './examsApi'
+import { memberStudents } from './teachingApi'
 import { ALLOCATION_REVIEW, savedExamLists } from '@/mocks/teaching'
 
 /**
@@ -489,5 +490,16 @@ describe('invigilators before the draft', () => {
     expect(screen.getByRole('button', { name: /publish invigilators/i })).toBeDisabled()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Main invigilator for MATH 241' }), 'tl-1')
     expect(await screen.findByText(/1 of 3 invigilators named/i)).toBeInTheDocument()
+  })
+})
+
+describe('a group member\'s students from the groups dialog', () => {
+  it('keeps 0 as 0, a typed share as typed, and a course in one group as the whole course', () => {
+    expect(memberStudents('0', 2, false)).toBe(0)
+    expect(memberStudents('45', 2, false)).toBe(45)
+    expect(memberStudents('', 2, false)).toBeNull()
+    expect(memberStudents(undefined, 1, false)).toBeNull()
+    // A class kept free in the group (a B.A. option class in its class's common unit) stays 0.
+    expect(memberStudents(undefined, 1, true)).toBe(0)
   })
 })
