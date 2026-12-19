@@ -343,6 +343,8 @@ export interface AllocationReview {
   programmes: Array<{ code: string; name: string }>
   removes: string[]
   keeps: string[]
+  /** The documents read, in order, with the lines that are each one's (lines are numbered across them). */
+  parts?: Array<{ name: string; firstLine: number; lastLine: number; classes: number; rows: number }>
   summary: { courses: number; lecturers: number; newLecturers: number; units: number; groups: number; mergedGroups: number; mustFix: number }
 }
 
@@ -362,11 +364,20 @@ export interface AllocationSaved {
 }
 
 /** The department's course allocation (Word) read on the server into classes, lecturers, units and groups. Nothing is stored. */
-export async function readAllocation(term: string | undefined, file: File): Promise<AllocationReview> {
+const base64 = async (file: File) => {
   const bytes = new Uint8Array(await file.arrayBuffer())
   let binary = ''
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  const { data } = await api.post<AllocationReview>(`${BASE}/allocation/read`, { file: btoa(binary) }, { params: params(term), timeout: 120_000 })
+  return btoa(binary)
+}
+
+/** The most allocation documents read together. */
+export const MAX_ALLOCATION_FILES = 10
+
+/** The department's allocation documents read on the server as one allocation, and planned. Nothing is stored. */
+export async function readAllocation(term: string | undefined, files: File[]): Promise<AllocationReview> {
+  const body = { files: await Promise.all(files.map(async (f) => ({ name: f.name, file: await base64(f) }))) }
+  const { data } = await api.post<AllocationReview>(`${BASE}/allocation/read`, body, { params: params(term), timeout: 180_000 })
   return data
 }
 

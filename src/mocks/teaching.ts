@@ -238,7 +238,11 @@ export function teachingHandlers(api: string, guard: () => Response | undefined 
     })),
 
     // The allocation document: any .docx reads as the example below (the real reading is the server's).
-    http.post(`${base}/allocation/read`, read(() => ok(ALLOCATION_REVIEW))),
+    http.post(`${base}/allocation/read`, read(async ({ request }) => {
+      // Each document as one class and unit row of the review, lines numbered on across them.
+      const { files } = (await request.json()) as { files: Array<{ name: string }> }
+      return ok({ ...ALLOCATION_REVIEW, parts: files.map((f, i) => ({ name: f.name, firstLine: i * 3 + 1, lastLine: i * 3 + 3, classes: 1, rows: 3 })) })
+    })),
     http.delete(`${base}/allocation`, edit(({ request }) => {
       const units = state.units.length
       const courses = state.courses.length

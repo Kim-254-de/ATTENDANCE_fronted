@@ -1,11 +1,12 @@
 import clsx from 'clsx'
-import { FileUp } from 'lucide-react'
+import { FilePlus, FileUp, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { errorMessage } from '@/lib/api'
 import {
   COURSE_MODES,
+  MAX_ALLOCATION_FILES,
   readAllocation,
   useSaveAllocation,
   type AllocationReview,
@@ -32,6 +33,8 @@ const memberKey = (unit: number, group: number, courseKey: string) => `${unit}|$
  * "Upload allocation document": the department's course allocation (Word, as sent to the
  * Directorate) read on the server into its classes, lecturers, units and groups, checked here,
  * and saved in one go as the department's teaching list. Uploading again updates the list.
+ * A department with several documents (regular and ODEL, one per programme…) uploads them
+ * together: they are read as one allocation, so the list is all of them.
  *
  * The rules are the Directorate's: the same unit with the same lecturer under several classes is
  * one class of them all (one time, one room for all); a class's groups ("Group A1: ENGL/LITT (165)")
@@ -39,6 +42,7 @@ const memberKey = (unit: number, group: number, courseKey: string) => `${unit}|$
  * if you have them); a lecturer cell naming another department ("DECIA") leaves the lecturer to them.
  */
 export function AllocationUpload({ term, onClose }: { term: string | undefined; onClose: () => void }) {
+  const [files, setFiles] = useState<File[]>([])
   const [reading, setReading] = useState(false)
   const [readError, setReadError] = useState<unknown>(null)
   const [review, setReview] = useState<AllocationReview | null>(null)
@@ -47,12 +51,18 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
   const [saved, setSaved] = useState<AllocationSaved | null>(null)
   const save = useSaveAllocation(term)
 
-  const read = async (file: File | undefined) => {
-    if (!file) return
+  /** Reads `next` (all the documents) again; on failure the documents and review read before stay. */
+  const read = async (next: File[]) => {
+    if (next.length === 0) return
+    if (next.length > MAX_ALLOCATION_FILES) {
+      setReadError(new Error(`Upload at most ${MAX_ALLOCATION_FILES} documents at once.`))
+      return
+    }
     setReading(true)
     setReadError(null)
     try {
-      const r = await readAllocation(term, file)
+      const r = await readAllocation(term, next)
+      setFiles(next)
       setReview(r)
       setCourses(Object.fromEntries(r.courses.map((c) => [c.key, {
         programme: c.programme, year: c.year, semester: c.semester, subClass: c.subClass, students: c.students, mode: c.mode,
@@ -64,6 +74,15 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
       setReading(false)
     }
   }
+
+  const sameFile = (a: File, b: File) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified
+  const add = (chosen: FileList | null) => {
+    const fresh = [...(chosen ?? [])].filter((f) => !files.some((g) => sameFile(f, g)))
+    if (fresh.length) void read([...files, ...fresh])
+  }
+  const drop = (i: number) => void read(files.filter((_, j) => j !== i))
+  const several = files.length > 1
+  const these = several ? 'these documents no longer list' : 'the document no longer lists'
 
   const setCourse = (key: string, patch: Partial<CourseDraft>) => setCourses((all) => ({ ...all, [key]: { ...all[key]!, ...patch } }))
   const label = (key: string) => {
@@ -113,8 +132,8 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
             {plural(saved.courses.created + saved.courses.updated, 'course', 'courses')} and {plural(saved.lecturers.created + saved.lecturers.reused, 'lecturer', 'lecturers')} saved
             ({saved.units.created} new units, {saved.lecturers.created} new lecturers).
           </p>
-          {saved.units.removed > 0 && <p className="text-muted">{plural(saved.units.removed, 'unit', 'units')} the document no longer lists {saved.units.removed === 1 ? 'was' : 'were'} removed.</p>}
-          {saved.units.kept.length > 0 && <p className="text-warning">Kept for their exam papers or practicals, though the document no longer lists them: {saved.units.kept.join(', ')}.</p>}
+          {saved.units.removed > 0 && <p className="text-muted">{plural(saved.units.removed, 'unit', 'units')} {these} {saved.units.removed === 1 ? 'was' : 'were'} removed.</p>}
+          {saved.units.kept.length > 0 && <p className="text-warning">Kept for their exam papers or practicals, though {these} them: {saved.units.kept.join(', ')}.</p>}
           <p className="text-muted">
             Before publishing to the Director, give any class still without a number of students on the Courses tab (the page lists them).
             Lecturers' staff numbers and missing lecturers can be added later.
@@ -135,6 +154,10 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               their year, semester and number of students, then each unit's code, title, L, P, CF and lecturer. You'll check what was
               read before anything is saved.
             </p>
+            <p className="text-muted">
+              Several documents (regular and ODEL, one per programme, servicing lists…)? Choose them all together: they are read as one
+              allocation and together become your teaching list. Uploading again later replaces the list, so include every document then too.
+            </p>
             <ul className="list-disc space-y-1 pl-5 text-muted">
               <li>A unit with the same lecturer under several programmes is taught to them together, at one time, in one room.</li>
               <li>Groups in a heading (“Group A1: ENGL/LITT (165)”) are classes of their own; “COSC 103 Group A” is group A's class.</li>
@@ -142,9 +165,9 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               <li>A lecturer cell naming a department (“DECIA”) is left for that department; attachment and teaching practice are left out.</li>
             </ul>
             <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-brand px-4 font-semibold text-white focus-within:ring-2 focus-within:ring-brand">
-              <FileUp className="size-4" aria-hidden /> {reading ? 'Reading the document…' : 'Choose the Word document'}
-              <input type="file" accept={DOCX} className="sr-only" disabled={reading} aria-label="Allocation document"
-                onChange={(e) => { void read(e.target.files?.[0]); e.target.value = '' }} />
+              <FileUp className="size-4" aria-hidden /> {reading ? 'Reading…' : 'Choose the Word documents'}
+              <input type="file" accept={DOCX} multiple className="sr-only" disabled={reading} aria-label="Allocation documents"
+                onChange={(e) => { add(e.target.files); e.target.value = '' }} />
             </label>
             {readError != null && <p role="alert" className="text-danger">{errorMessage(readError, 'Could not read this document.')}</p>}
           </>
@@ -153,11 +176,49 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
         {review && (
           <>
             <p className="rounded-xl bg-surface px-3 py-2">
-              Read from <b>{review.department || 'the document'}</b>: {plural(review.summary.courses, 'class', 'classes')},{' '}
+              Read from <b>{review.department || (several ? 'the documents' : 'the document')}</b>: {plural(review.summary.courses, 'class', 'classes')},{' '}
               {plural(review.summary.units, 'unit', 'units')} in {plural(review.summary.groups, 'group', 'groups')}
               {review.summary.mergedGroups > 0 && <> ({review.summary.mergedGroups} taught to several programmes together)</>},{' '}
               {plural(review.summary.lecturers, 'lecturer', 'lecturers')} ({review.summary.newLecturers} new to your list).
             </p>
+
+            <div className="space-y-2">
+              <h3 className="font-semibold text-ink">Documents ({files.length})</h3>
+              <ul className="space-y-1">
+                {files.map((f, i) => {
+                  const part = review.parts?.[i]
+                  return (
+                    <li key={`${f.name}|${f.size}|${f.lastModified}`} className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-ink">{f.name}</span>
+                      {part && (
+                        <span className="text-muted">
+                          · {plural(part.classes, 'class', 'classes')}, {plural(part.rows, 'unit row', 'unit rows')}
+                          {several && part.lastLine >= part.firstLine && <> (lines {part.firstLine}–{part.lastLine})</>}
+                        </span>
+                      )}
+                      {several && (
+                        <button type="button" className="inline-flex items-center gap-1 text-danger underline disabled:opacity-50" disabled={reading}
+                          onClick={() => drop(i)} aria-label={`Remove ${f.name}`}>
+                          <X className="size-3" aria-hidden /> Remove
+                        </button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+              {files.length < MAX_ALLOCATION_FILES && (
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-4 font-semibold text-ink focus-within:ring-2 focus-within:ring-brand">
+                  <FilePlus className="size-4" aria-hidden /> {reading ? 'Reading…' : 'Add another document'}
+                  <input type="file" accept={DOCX} multiple className="sr-only" disabled={reading} aria-label="Add allocation documents"
+                    onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+                </label>
+              )}
+              <p className="text-xs text-muted">
+                Adding or removing a document reads them all again{several ? '; line numbers below count on across the documents' : ''}.
+                Numbers and changes typed below are read afresh too.
+              </p>
+              {readError != null && <p role="alert" className="text-danger">{errorMessage(readError, 'Could not read this document.')}</p>}
+            </div>
 
             <Courses review={review} courses={courses} setCourse={setCourse} noNumber={noNumber} />
             <Units review={review} label={label} shares={shares} setShare={(k, v) => setShares((all) => ({ ...all, [k]: v }))} />
@@ -190,10 +251,10 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               </details>
             )}
             {review.removes.length > 0 && (
-              <p className="text-warning">Saving removes your units this document no longer lists: {review.removes.join(', ')}.</p>
+              <p className="text-warning">Saving removes your units {these}: {review.removes.join(', ')}.</p>
             )}
             {review.keeps.length > 0 && (
-              <p className="text-muted">Kept for their exam papers or practicals, though the document no longer lists them: {review.keeps.join(', ')}.</p>
+              <p className="text-muted">Kept for their exam papers or practicals, though {these} them: {review.keeps.join(', ')}.</p>
             )}
 
             {noNumber.length > 0 && (
@@ -204,7 +265,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
             )}
             {save.isError && <p role="alert" className="text-danger">{errorMessage(save.error, 'Could not save the allocation.')}</p>}
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="secondary" onClick={() => setReview(null)}>Choose another document</Button>
+              <Button variant="secondary" onClick={() => { setReview(null); setFiles([]); setReadError(null) }}>Start again with other documents</Button>
               <Button onClick={submit} loading={save.isPending}>
                 Save {plural(review.units.length, 'unit', 'units')}
               </Button>
