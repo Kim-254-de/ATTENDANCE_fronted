@@ -40,7 +40,7 @@ describe('department teaching', () => {
   it('publishes with a lecturer still to add, and names it to add later', async () => {
     const user = await openTeaching()
     // A missing lecturer doesn't hold up publishing: it is listed to add later.
-    expect(screen.getByText(/1 lecturer or staff number to add later/i)).toBeInTheDocument()
+    expect(screen.getByText(/1 thing to add later/i)).toBeInTheDocument()
     expect(screen.getByText('COSC 103 has no lecturer.')).toBeInTheDocument()
     expect(screen.queryByText(/to finish before publishing/i)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /publish to the director/i })).toBeEnabled()
@@ -124,9 +124,9 @@ describe('department teaching', () => {
     await user.click(within(done).getByRole('button', { name: /done/i }))
     expect(await screen.findByText('COSC 104')).toBeInTheDocument()
     expect(screen.getByText('Lecturer from DECIA')).toBeInTheDocument()
-    // The number is what's left before publishing.
+    // The missing number is listed to add later, and publishing goes ahead.
     expect(screen.getByText('Give the number of students in BACHELOR OF PROCUREMENT Y1S2 on the Courses tab.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /publish to the director/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /publish to the director/i })).toBeEnabled()
   })
 
   it('removes the allocation, keeping the lecturers when asked to', async () => {

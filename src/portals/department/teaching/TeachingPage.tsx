@@ -179,9 +179,12 @@ export function TeachingPage() {
       {teachingTab && data.notices.length > 0 && (
         <details className="rounded-xl bg-surface px-4 py-3 text-sm text-muted" open={data.notices.length <= 3}>
           <summary className="cursor-pointer font-semibold text-ink">
-            {data.notices.length} {data.notices.length === 1 ? 'lecturer or staff number' : 'lecturers and staff numbers'} to add later
+            {data.notices.length} {data.notices.length === 1 ? 'thing' : 'things'} to add later
           </summary>
-          <p className="mt-1">These don't stop you publishing. Add them when you have them and publish again.</p>
+          <p className="mt-1">
+            These don't stop you publishing: lecturers, staff numbers, numbers of students and group shares. Add them when you
+            have them and publish again; until then the Director sizes rooms on the numbers you've given.
+          </p>
           <ul className="mt-1 list-disc pl-5">
             {data.notices.map((p, i) => <li key={`${p.code}${i}`}>{p.message}</li>)}
           </ul>
