@@ -20,6 +20,7 @@ import {
   type TeachingUnit,
   type UnitGroup,
   type UnitInput,
+  memberStudents,
 } from './teachingApi'
 import { Dialog } from '@/components/ui/Dialog'
 import { useConfirm } from '@/components/ui/useConfirm'
@@ -249,6 +250,8 @@ function startingSplit(unit: TeachingUnit): { count: number; split: Split } {
 function GroupsForm({ term, unit, onClose }: { term: string | undefined; unit: TeachingUnit; onClose: () => void }) {
   const save = useSaveGroups(term)
   const [start] = useState(() => startingSplit(unit))
+  // Classes the unit keeps free with 0 students (counted in another class of the group): they stay 0.
+  const [keptFree] = useState(() => new Set(unit.groups.flatMap((g) => g.members.filter((m) => m.givenStudents === 0).map((m) => m.id))))
   const [count, setCount] = useState(start.count)
   const [split, setSplit] = useState<Split>(start.split)
   const letters = groupLetters(count)
@@ -258,7 +261,7 @@ function GroupsForm({ term, unit, onClose }: { term: string | undefined; unit: T
     // Every course in every group, divided evenly; adjust from there.
     const next: Split = {}
     for (const c of unit.courses) {
-      const shares = evenSplit(c.students, n)
+      const shares = keptFree.has(c.id) ? groupLetters(n).map(() => 0) : evenSplit(c.students, n)
       next[c.id] = Object.fromEntries(groupLetters(n).map((l, i) => [l, String(shares[i])]))
     }
     setSplit(next)
@@ -279,8 +282,8 @@ function GroupsForm({ term, unit, onClose }: { term: string | undefined; unit: T
       members: unit.courses
         .filter((c) => count === 1 || l in (split[c.id] ?? {}))
         .map((c) => {
-          const inGroups = Object.keys(split[c.id] ?? {}).length
-          return { courseId: c.id, students: count > 1 && inGroups > 1 ? Number(split[c.id]![l]) || null : null }
+          const inGroups = count > 1 ? Object.keys(split[c.id] ?? {}).length : 1
+          return { courseId: c.id, students: memberStudents(split[c.id]?.[l], inGroups, keptFree.has(c.id)) }
         }),
     }))
     save.mutate({ unitId: unit.id, groups }, { onSuccess: onClose })
@@ -316,7 +319,7 @@ function GroupsForm({ term, unit, onClose }: { term: string | undefined; unit: T
                           <label className="flex items-center gap-1">
                             <input type="checkbox" checked={l in (split[c.id] ?? {})} onChange={() => toggle(c.id, l)} aria-label={`${c.label} in group ${l}`} />
                             {l in (split[c.id] ?? {}) && inGroups > 1 && (
-                              <input type="number" min={1} max={c.students} required value={split[c.id]![l]}
+                              <input type="number" min={0} max={c.students} required value={split[c.id]![l]}
                                 onChange={(e) => setShare(c.id, l, e.target.value)} aria-label={`${c.label} students in group ${l}`}
                                 className="w-20 rounded-lg border border-line bg-card px-1" />
                             )}

@@ -436,7 +436,7 @@ function Units({ review, label, shares, setShare }: {
                       <span key={m.courseKey}>
                         {k > 0 && ', '}{label(m.courseKey)}
                         {g.shared && (
-                          <input type="number" min={1} max={5000} value={shares[memberKey(i, j, m.courseKey)] ?? ''}
+                          <input type="number" min={0} max={5000} value={shares[memberKey(i, j, m.courseKey)] ?? ''}
                             onChange={(e) => setShare(memberKey(i, j, m.courseKey), e.target.value ? Number(e.target.value) : null)}
                             className="input ml-1 inline-block h-7 w-16 py-0" aria-label={`${u.code} GR ${g.label} students of ${label(m.courseKey)}`} />
                         )}

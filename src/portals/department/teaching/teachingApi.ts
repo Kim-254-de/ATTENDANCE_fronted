@@ -264,6 +264,16 @@ export function evenSplit(students: number, parts: number): number[] {
   return Array.from({ length: parts }, (_, i) => base + (i < students % parts ? 1 : 0))
 }
 
+/**
+ * What one course sends as a member of a group: a share typed for a course in several groups, the
+ * whole course (null) for one in a single group, and 0 kept as 0 — a class kept free while the group
+ * meets with its students counted in another (a B.A. option class in its class's common unit).
+ */
+export function memberStudents(share: string | undefined, groupsOfCourse: number, keptFree: boolean): number | null {
+  if (groupsOfCourse > 1) return share === undefined || share.trim() === '' ? null : Number(share)
+  return keptFree ? 0 : null
+}
+
 const KIND = /\((FT|PT)\)\s*$/i
 const TITLE = /^(DR|PROF|MR|MRS|MS|MISS|ENG|REV)\.?\s+/i
 
