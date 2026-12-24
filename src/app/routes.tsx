@@ -167,6 +167,8 @@ export const routes = [
             lazy: async () => ({ Component: (await import('@/portals/department/teaching/TeachingPage')).TeachingPage }),
             handle: { title: 'Teaching' },
           },
+          // People type the portal's name, as /management and /admin work.
+          { path: 'department', element: <Navigate to="/department-dashboard" replace /> },
           // The old Courses page: teaching replaced it.
           { path: 'department-courses', element: <Navigate to="/department-teaching" replace /> },
           {

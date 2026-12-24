@@ -129,6 +129,16 @@ describe('department portal', () => {
     expect(await screen.findByRole('heading', { name: /staff sign-in/i })).toBeInTheDocument()
   })
 
+  it('opens the dashboard from /department, as /management and /admin do', async () => {
+    const user = userEvent.setup()
+    renderApp('/department')
+    await user.type(await screen.findByLabelText(/^email$/i), 'g.mutiso@university.edu')
+    await user.type(screen.getByLabelText(/^password$/i), 'password')
+    await user.click(screen.getByRole('button', { name: /sign in/i }))
+    expect(await screen.findByText('82.3%')).toBeInTheDocument()
+    expect(screen.queryByText(/page not found/i)).not.toBeInTheDocument()
+  })
+
   it('bounces a lecturer who opens a department page back to their own dashboard', async () => {
     const user = userEvent.setup()
     renderApp('/department-dashboard')
