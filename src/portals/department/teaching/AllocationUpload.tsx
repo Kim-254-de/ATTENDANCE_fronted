@@ -17,7 +17,8 @@ import {
 import { TableCard, td, th } from './ui'
 
 const MAX_ALLOCATION_BYTES = 11 * 1024 * 1024
-const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+// Word, or the PDF of it: the server rebuilds a PDF's tables from where its text sits.
+const ALLOCATION_FILES = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,application/pdf'
 
 interface CourseDraft {
   programme: string
@@ -35,7 +36,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const memberKey = (unit: number, group: number, courseKey: string) => `${unit}|${group}|${courseKey}`
 
 /**
- * "Upload allocation document": the department's course allocation (Word, as sent to the
+ * "Upload allocation document": the department's course allocation (Word or PDF, as sent to the
  * Directorate) read on the server into its classes, lecturers, units and groups, checked here,
  * and saved in one go as the department's teaching list. Uploading again updates the list.
  * A department with several documents (regular and ODEL, one per programme…) uploads them
@@ -191,7 +192,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
         {!review && (
           <>
             <p className="text-muted">
-              Upload your course allocation for the semester as you send it to the Directorate (Word, .docx): the programmes with
+              Upload your course allocation for the semester as you send it to the Directorate (Word .docx, or PDF): the programmes with
               their year, semester and number of students, then each unit's code, title, L, P, CF and lecturer. You'll check what was
               read before anything is saved.
             </p>
@@ -206,8 +207,8 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               <li>A lecturer cell naming a department (“DECIA”) is left for that department; attachment and teaching practice are left out.</li>
             </ul>
             <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-brand px-4 font-semibold text-white focus-within:ring-2 focus-within:ring-brand">
-              <FileUp className="size-4" aria-hidden /> {reading ? 'Reading…' : 'Choose the Word documents'}
-              <input type="file" accept={DOCX} multiple className="sr-only" disabled={reading} aria-label="Allocation documents"
+              <FileUp className="size-4" aria-hidden /> {reading ? 'Reading…' : 'Choose the documents'}
+              <input type="file" accept={ALLOCATION_FILES} multiple className="sr-only" disabled={reading} aria-label="Allocation documents"
                 onChange={(e) => { add(e.target.files); e.target.value = '' }} />
             </label>
             {readError != null && <p role="alert" className="text-danger">{readMessage(readError)}</p>}
@@ -250,7 +251,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
               {files.length < MAX_ALLOCATION_FILES && (
                 <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-4 font-semibold text-ink focus-within:ring-2 focus-within:ring-brand">
                   <FilePlus className="size-4" aria-hidden /> {reading ? 'Reading…' : 'Add another document'}
-                  <input type="file" accept={DOCX} multiple className="sr-only" disabled={reading} aria-label="Add allocation documents"
+                  <input type="file" accept={ALLOCATION_FILES} multiple className="sr-only" disabled={reading} aria-label="Add allocation documents"
                     onChange={(e) => { add(e.target.files); e.target.value = '' }} />
                 </label>
               )}
