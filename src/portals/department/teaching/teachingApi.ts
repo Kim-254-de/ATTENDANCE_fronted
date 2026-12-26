@@ -326,7 +326,8 @@ export interface AllocationGroup {
   lectureHours: number | null
   practicalHours: number | null
   cfHours: number | null
-  members: Array<{ courseKey: string; students: number | null }>
+  /** elective: the "choose one" list of electives the class takes the unit from, so they may meet at one time. */
+  members: Array<{ courseKey: string; students: number | null; elective?: string | null }>
   lines: number[]
   merged: boolean
   shared: boolean

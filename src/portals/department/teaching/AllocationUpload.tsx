@@ -157,7 +157,7 @@ export function AllocationUpload({ term, onClose }: { term: string | undefined; 
           groups: u.groups.map((g, j) => ({
             label: g.label, lecturerKey: g.lecturerKey, lecturerNote: g.lecturerNote,
             lectureHours: g.lectureHours, practicalHours: g.practicalHours, cfHours: g.cfHours,
-            members: g.members.map((m) => ({ courseKey: m.courseKey, students: shares[memberKey(i, j, m.courseKey)] ?? null })),
+            members: g.members.map((m) => ({ courseKey: m.courseKey, students: shares[memberKey(i, j, m.courseKey)] ?? null, elective: m.elective ?? null })),
           })),
         })),
       },
